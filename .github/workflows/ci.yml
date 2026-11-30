@@ -1,0 +1,69 @@
+name: ValetIQ CI Pipeline
+
+on:
+  push:
+    branches: [main, master]
+  pull_request:
+    branches: [main, master]
+
+jobs:
+  backend-tests:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install backend & ML dependencies
+        run: |
+          pip install -r backend/requirements.txt lightgbm scikit-learn scipy joblib pandas
+      - name: Run Pytest suite
+        run: |
+          python -m pytest -v backend/tests
+
+  admin-dashboard-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install & build React TypeScript dashboard
+        working-directory: frontend/admin_dashboard
+        run: |
+          npm ci
+          npm run build
+
+  customer-web-build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "20"
+      - name: Install & build Customer QR Web App
+        working-directory: frontend/customer_web
+        run: |
+          npm ci
+          npm run build
+
+  valet-flutter-verify:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: subosito/flutter-action@v2
+        with:
+          flutter-version: "3.24.0"
+      - name: Analyze & test Flutter app
+        working-directory: frontend/valet_app
+        run: |
+          flutter pub get
+          flutter analyze
+          flutter test
+
+  docker-compose-validate:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - name: Validate Compose stack
+        run: docker compose --profile full config --quiet

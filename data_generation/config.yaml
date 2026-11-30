@@ -1,0 +1,36 @@
+# ValetIQ Synthetic Dataset Generator Configuration
+seed: 42
+simulation:
+  start_date: "2025-05-01"
+  duration_days: 548  # ~18 months
+
+entities:
+  businesses: 35
+  facilities: 55
+  min_spaces_per_facility: 35
+  max_spaces_per_facility: 95
+  valets_per_business_min: 4
+  valets_per_business_max: 9
+  customers: 8000
+  vehicles: 10000
+
+operations:
+  demand_scale: 0.64
+  cancellation_rate: 0.032
+  reminder_opt_in_business_rate: 0.78
+  review_response_rate: 0.40
+  base_paid_business_rate: 0.35
+
+anomalies:
+  # Controlled anomalies injected strictly into operational_events & optional fields
+  # Never violates physical slot mutual exclusion in parking_assignments
+  duplicate_event_rate: 0.004
+  late_event_rate: 0.003
+  missing_optional_feedback_rate: 0.12
+  missing_fuel_level_rate: 0.02
+
+output:
+  directory: "data/synthetic"
+  formats:
+    - "csv"
+    - "parquet"

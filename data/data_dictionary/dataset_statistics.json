@@ -1,0 +1,39 @@
+{
+  "row_counts": {
+    "businesses": 35,
+    "parking_facilities": 55,
+    "business_facility_links": 112,
+    "parking_spaces": 3519,
+    "valet_staff": 216,
+    "customers": 8000,
+    "vehicles": 10000,
+    "weather_daily": 548,
+    "valet_sessions": 120928,
+    "parking_assignments": 117140,
+    "valet_assignments": 234280,
+    "payments": 117140,
+    "notification_logs": 555758,
+    "reviews": 46783,
+    "operational_events": 1343903
+  },
+  "completed_sessions": 117140,
+  "cancelled_sessions": 3788,
+  "slot_overlaps_detected": 0,
+  "temporal_violations": 0,
+  "retrieval_time_vs_wait_rating_corr": -0.8427,
+  "median_parking_minutes_by_business_type": {
+    "CAFE": 77.5,
+    "COMMERCIAL": 278.9,
+    "EVENT_VENUE": 232.8,
+    "HOSPITAL": 144.4,
+    "HOTEL": 698.6,
+    "MALL": 136.2,
+    "RESTAURANT": 101.5
+  },
+  "avg_retrieval_seconds": 595.8,
+  "p95_retrieval_seconds": 1170.0,
+  "duplicate_events_injected": 4792,
+  "late_events_injected": 3565,
+  "validation_passed": true,
+  "errors": []
+}

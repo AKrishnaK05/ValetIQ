@@ -1,0 +1,75 @@
+"""Transactional Outbox writer, Audit Logger, and Real-time Redis Pub/Sub broadcaster."""
+
+from __future__ import annotations
+
+from datetime import datetime, timezone
+import json
+import uuid
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from app.core.redis_client import get_redis
+from app.models.operations import AuditLog, OutboxEvent
+
+
+async def record_domain_event(
+    db: AsyncSession,
+    *,
+    aggregate_type: str,
+    aggregate_id: str,
+    event_type: str,
+    business_id: str,
+    session_id: str | None,
+    payload: dict,
+    source_system: str = "valetiq-backend",
+    actor_type: str = "SYSTEM",
+    actor_id: str = "system",
+    audit_action: str | None = None,
+) -> OutboxEvent:
+    now = datetime.now(timezone.utc)
+    event_id = str(uuid.uuid4())
+    envelope = {
+        "event_id": event_id,
+        "event_type": event_type,
+        "event_version": "1.0",
+        "occurred_at": now.isoformat(),
+        "source_system": source_system,
+        "correlation_id": event_id,
+        "business_id": business_id,
+        "session_id": session_id,
+        "is_synthetic": False,
+        "payload": payload,
+    }
+    ev = OutboxEvent(
+        event_id=event_id,
+        aggregate_type=aggregate_type,
+        aggregate_id=aggregate_id,
+        event_type=event_type,
+        payload=envelope,
+        created_at=now,
+    )
+    db.add(ev)
+
+    if audit_action:
+        db.add(
+            AuditLog(
+                actor_type=actor_type,
+                actor_id=actor_id,
+                business_id=business_id,
+                session_id=session_id,
+                action=audit_action,
+                details=payload,
+                created_at=now,
+            )
+        )
+
+    return ev
+
+
+async def broadcast_realtime(channel: str, event_type: str, data: dict) -> None:
+    try:
+        redis = await get_redis()
+        msg = json.dumps({"type": event_type, "data": data}, default=str)
+        await redis.publish(channel, msg)
+    except Exception:
+        # Real-time WebSocket push failure must never break OLTP commits
+        pass

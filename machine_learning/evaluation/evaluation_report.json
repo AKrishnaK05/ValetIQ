@@ -1,0 +1,102 @@
+{
+  "demand_forecasting": {
+    "train_rows": 306600,
+    "val_rows": 77280,
+    "test_rows": 76440,
+    "horizon_60m": {
+      "baseline_seasonal_naive": {
+        "mae": 0.352,
+        "rmse": 0.7409,
+        "wape": 1.3534
+      },
+      "lightgbm": {
+        "mae": 0.3081,
+        "rmse": 0.5156,
+        "wape": 1.1846
+      }
+    },
+    "horizon_120m": {
+      "baseline_seasonal_naive": {
+        "mae": 0.6896,
+        "rmse": 1.3191,
+        "wape": 1.3258
+      },
+      "lightgbm": {
+        "mae": 0.4504,
+        "rmse": 0.7316,
+        "wape": 0.8658
+      }
+    }
+  },
+  "retrieval_prediction": {
+    "train_rows": 78191,
+    "val_rows": 19684,
+    "test_rows": 19265,
+    "baseline_facility_mean": {
+      "mae_min": 2.1099,
+      "rmse_min": 3.3147
+    },
+    "lightgbm": {
+      "mae_min": 0.7174,
+      "rmse_min": 1.2193,
+      "p90_empirical_coverage": 0.8926,
+      "residual_mean_min": 0.0043,
+      "residual_std_min": 1.2192
+    }
+  },
+  "departure_prediction": {
+    "train_rows": 195787,
+    "val_rows": 49367,
+    "test_rows": 48243,
+    "horizons": {
+      "depart_within_15m": {
+        "baseline_empirical_roc_auc": 0.8164,
+        "lightgbm": {
+          "roc_auc": 0.8259,
+          "pr_auc": 0.2871,
+          "f1": 0.3483,
+          "precision": 0.2214,
+          "recall": 0.8155
+        }
+      },
+      "depart_within_30m": {
+        "baseline_empirical_roc_auc": 0.8147,
+        "lightgbm": {
+          "roc_auc": 0.8238,
+          "pr_auc": 0.4938,
+          "f1": 0.5469,
+          "precision": 0.4284,
+          "recall": 0.7561
+        }
+      },
+      "depart_within_60m": {
+        "baseline_empirical_roc_auc": 0.8291,
+        "lightgbm": {
+          "roc_auc": 0.8408,
+          "pr_auc": 0.7497,
+          "f1": 0.722,
+          "precision": 0.6247,
+          "recall": 0.8551
+        }
+      }
+    }
+  },
+  "optimization": {
+    "parking_allocation": {
+      "greedy_avg_batch_cost": 10960.55,
+      "mip_avg_batch_cost": 10358.14,
+      "cost_reduction_pct": 5.5,
+      "greedy_avg_distance_m": 469.55,
+      "mip_avg_distance_m": 468.97
+    },
+    "valet_assignment": {
+      "fcfs_avg_eta_sec": 785.42,
+      "bipartite_avg_eta_sec": 739.49,
+      "eta_reduction_pct": 5.85,
+      "fcfs_p95_eta_sec": 1165.24,
+      "bipartite_p95_eta_sec": 941.81,
+      "fcfs_workload_std": 0.3805,
+      "bipartite_workload_std": 0.3805
+    }
+  }
+}

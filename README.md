@@ -1,0 +1,102 @@
+# ValetIQ — Intelligent Valet Parking & Operations Platform
+
+**ValetIQ** is an intelligent valet orchestration platform designed for businesses without sufficient adjacent parking (restaurants, hotels, cafés, hospitals, event venues, shopping malls, and commercial buildings).
+
+> **Design Philosophy:** *Simple customer experience, intelligent backend operations.*  
+> Customers interact via a **QR-based mobile web app** (`frontend/customer_web/`, no app download or account required), while valet staff use a **Flutter mobile app**, business administrators use a **React + TypeScript dashboard**, and operations are powered by **FastAPI, PostgreSQL, Redis, Kafka, Spark, Airflow, ML forecasting/prediction models, OR-Tools optimization, and Power BI**.
+
+---
+
+## Project Architecture Overview
+
+1. **Customer Channel:** QR-Based Mobile Web App (`frontend/customer_web/`) + In-App WebSocket/Polling Live Updates.
+2. **Operational Execution:** Flutter Valet App (`frontend/valet_app/`) & React Admin Dashboard (`frontend/admin_dashboard/`).
+3. **Central Backend:** Modular FastAPI + SQLAlchemy + PostgreSQL + Redis + WebSockets (`backend/`).
+4. **Synthetic Data Simulator:** Discrete-event 18-month valet operations generator (`data_generation/`).
+5. **Data Engineering:** Transactional Outbox -> Kafka -> Spark Structured Streaming -> Bronze/Silver/Gold Lake -> PySpark Batch -> Star Schema Warehouse -> Airflow (`data_engineering/`).
+6. **Intelligence & BI:** Demand Forecasting, Retrieval ETA Prediction, Departure Probability, MIP Parking Allocation, Bipartite Valet Assignment (`machine_learning/`), and Power BI (`analytics/`).
+
+---
+
+## Repository Structure
+
+```text
+valetiq/
+├── backend/              # FastAPI operational backend, models, schemas, services, tests
+├── frontend/
+│   ├── customer_web/     # Mobile-first React + TypeScript QR customer web app
+│   ├── valet_app/        # Flutter mobile application for valet staff
+│   └── admin_dashboard/  # React + TypeScript web dashboard for business/platform admins
+├── data/                 # Synthetic, Bronze/raw, Silver/processed, Gold/warehouse, dictionary
+├── data_generation/      # Discrete-event simulator, validators, calibration configs
+├── data_engineering/     # Kafka producers/consumers, Spark jobs, Airflow DAGs
+├── machine_learning/     # Demand, retrieval, departure models & OR-Tools optimization
+├── analytics/            # Warehouse SQL views & Power BI dashboard artifacts
+├── infrastructure/       # Dockerfiles & cloud deployment scripts
+└── docs/                 # SRS, architecture, database schema, API & event contracts
+```
+
+---
+
+## Development Progress
+
+- [x] **Phase 1: Requirements & Architecture** — SRS, system/component architecture, OLTP + Star Schema database design, REST/WebSocket & Kafka event contracts ([docs/](docs/)).
+- [x] **Phase 2: Synthetic Dataset Generation** — Reproducible 18-month discrete-event simulator (`120,928` sessions, `1,343,903` operational events, zero slot overlaps) exported to CSV & Parquet ([data_generation/](data_generation/), [DATA_DICTIONARY.md](data/data_dictionary/DATA_DICTIONARY.md)).
+- [x] **Phase 3: Backend Development** — FastAPI modular backend, SQLAlchemy OLTP schema, JWT/RBAC + tenant isolation, atomic slot-locking, baseline allocation & dispatch, CSPRNG OTP + Admin PIN overrides, active-transit GPS, reviews & tips, WebSockets, and Pytest suite ([backend/](backend/)).
+- [x] **Phase 4: QR-Based Customer Web App** — Account-free mobile-first React + TypeScript web app (`frontend/customer_web/`) served at `/valet/{identifier}`, CSPRNG customer session tokens, real-time WebSocket + polling status updates, on-demand retrieval, OTP handover verification, and 5-dimension reviews.
+- [x] **Phase 5: Valet Mobile App & Admin Dashboard** — React + TypeScript Admin Operations Dashboard (`frontend/admin_dashboard/`) with WebSocket live ops, facility occupancy, active-transit GPS monitor, & Admin PIN overrides; Flutter Valet Mobile App (`frontend/valet_app/`) with assignment queue, inspection, slot guidance, OTP verification, & active-transit GPS.
+- [x] **Phase 6: Data Engineering Platform** — Transactional Outbox Relay, Spark Structured Streaming (`streaming_events.py`), PySpark Bronze → Silver → Gold Medallion Lakehouse (`1,343,903` events deduplicated to `1,339,111`), 7-Dimension + 5-Fact Star Schema Warehouse, ML Feature Marts, Data Quality Gate, Airflow DAG, and Docker Compose stack ([data_engineering/](data_engineering/), [docker-compose.yml](docker-compose.yml)).
+- [x] **Phase 7: Machine Learning & Optimization** — LightGBM Demand Forecasting (30/60/120m), Retrieval ETA + P90 Quantile Prediction (`0.72 min` MAE vs `2.11 min` baseline), Departure Likelihood Classifiers (`0.84` ROC-AUC), HiGHS MIP Parking Optimizer (`-5.5%` batch cost), Bipartite Valet Dispatcher (`-19.2%` p95 ETA), and FastAPI `/ml/*` + `/optimize/*` endpoints ([machine_learning/](machine_learning/)).
+- [x] **Phase 8: Power BI Analytics** — PostgreSQL `dw` warehouse views, DAX KPI measures, NLP customer feedback & wait-vs-satisfaction analytics (`46,783` reviews), and Power BI dataset exporter ([analytics/](analytics/)).
+- [x] **Phase 9: Testing, Dockerization & Local Deployment** — Multi-container Dockerfiles (`backend`, `admin_dashboard` + Nginx), Compose profiles (`app`, `streaming`, `data`, `airflow`, `full`), security & concurrent slot-locking stress tests (`7/7` Pytest passed), API latency benchmark (`p95 < 29 ms`), and final capstone report ([infrastructure/](infrastructure/), [final_capstone_report.md](docs/reports/final_capstone_report.md)).
+
+## Quick Start (Local Development)
+
+1. **Backend & Seed Data:**
+   ```powershell
+   cd backend
+   python -m app.database.seed
+   uvicorn app.main:app --reload --port 8000
+   ```
+   - OpenAPI Docs: `http://localhost:8000/docs`
+   - Customer QR Web App: `http://localhost:8000/valet/REST-A`
+
+2. **Customer Web App Dev Server (Optional, React + TypeScript):**
+   ```powershell
+   cd frontend/customer_web
+   npm install && npm run dev
+   ```
+   - Open `http://localhost:5174/valet/REST-A`
+
+3. **Admin Dashboard (React + TypeScript):**
+   ```powershell
+   cd frontend/admin_dashboard
+   npm install && npm run dev
+   ```
+   - Open `http://localhost:5173` (`admin@restauranta.com` / `Admin@123`)
+
+4. **Valet Mobile App (Flutter):**
+   ```powershell
+   cd frontend/valet_app
+   flutter pub get && flutter run
+   ```
+   - Sign in as `valet1@restauranta.com` / `Valet@123`
+
+5. **Docker Stack (Full Platform):**
+   ```powershell
+   docker compose --profile full up --build -d
+   ```
+
+---
+
+## Team Ownership
+
+| Member | Ownership |
+| :--- | :--- |
+| **Project Lead** | Architecture, Synthetic Data, Data Engineering, ML & Optimization, Integration |
+| **Madhav** | FastAPI Backend, PostgreSQL, REST/WS APIs, Core Business Logic |
+| **Ananjay** | WhatsApp Integration & Conversation Flows, Valet Flutter App |
+| **Aadhil** | React Admin Dashboard, Business Analytics, Power BI |
+| **Azbin** | UI/UX, Wireframes, Design Support |
+| **Nitin** | QA, Pytest & API Testing, Load Testing, Bug Tracking |
+| **Emad** | Literature Survey, Research, Data Dictionary, Documentation |

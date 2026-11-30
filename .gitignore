@@ -1,0 +1,80 @@
+# Python
+__pycache__/
+*.py[cod]
+*$py.class
+*.so
+.Python
+build/
+develop-eggs/
+dist/
+downloads/
+eggs/
+.eggs/
+lib/
+lib64/
+parts/
+sdist/
+var/
+wheels/
+*.egg-info/
+.installed.cfg
+*.egg
+.venv/
+venv/
+ENV/
+env/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+htmlcov/
+.coverage
+
+# Node / React
+node_modules/
+frontend/admin_dashboard/dist/
+frontend/admin_dashboard/.vite/
+frontend/customer_web/dist/
+frontend/customer_web/.vite/
+npm-debug.log*
+yarn-debug.log*
+pnpm-debug.log*
+
+# Flutter
+frontend/valet_app/.dart_tool/
+frontend/valet_app/.packages
+frontend/valet_app/build/
+frontend/valet_app/.flutter-plugins
+frontend/valet_app/.flutter-plugins-dependencies
+
+# Environment & Secrets
+.env
+.env.local
+.env.*.local
+*.pem
+*.key
+
+# Large Generated Data & Artifacts (keep schemas/docs/small samples tracked)
+data/raw/*
+!data/raw/.gitkeep
+data/processed/*
+!data/processed/.gitkeep
+data/warehouse/*
+!data/warehouse/.gitkeep
+data/synthetic/*.parquet
+data/synthetic/*.csv
+!data/synthetic/.gitkeep
+analytics/power_bi/datasets/*.csv
+*.db
+*.sqlite3
+
+# Media Uploads
+uploads/
+media/
+
+# Logs & OS
+logs/
+*.log
+.DS_Store
+Thumbs.db
+.vscode/
+.idea/
