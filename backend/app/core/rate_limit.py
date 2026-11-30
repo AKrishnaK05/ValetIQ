@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import HTTPException, Request, status
 
 from app.core.config import get_settings
-from app.core.redis_client import get_redis
+from app.core.redis_client import RedisError, increment_window
 
 
 def rate_limit(scope: str, max_requests: int | None = None, window_sec: int = 60):
@@ -17,10 +17,14 @@ def rate_limit(scope: str, max_requests: int | None = None, window_sec: int = 60
         limit = max_requests or settings.RATE_LIMIT_LOGIN_PER_MIN
         client_ip = request.client.host if request.client else "unknown"
         key = f"rl:{scope}:{client_ip}"
-        redis = await get_redis()
-        current = await redis.incr(key)
-        if current == 1:
-            await redis.expire(key, window_sec)
+        try:
+            current = await increment_window(key, window_sec)
+        except RedisError:
+            raise HTTPException(
+                status_code=status.HTTP_503_SERVICE_UNAVAILABLE,
+                detail={"code": "RATE_LIMIT_UNAVAILABLE", "message": "Request protection is temporarily unavailable."},
+                headers={"Retry-After": "1"},
+            ) from None
         if current > limit:
             raise HTTPException(
                 status_code=status.HTTP_429_TOO_MANY_REQUESTS,

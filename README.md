@@ -52,14 +52,18 @@ valetiq/
 
 ## Quick Start (Local Development)
 
-Use Python 3.11, Node.js 20 with npm, and Flutter 3.41.1 for the Android demo. See the [Phase 1 foundation report](docs/reports/PHASE_01_FOUNDATION_REPORT.md) for toolchain details, validation results, and deployment limitations.
+Use Python 3.11, Node.js 20 with npm, and Flutter 3.41.1 for the Android demo. See the [operational deployment runbook](docs/deployment/OPERATIONAL_STACK.md) for Compose, migration and backup instructions.
 
 1. **Backend & Seed Data:**
    ```powershell
    python -m pip install -r backend/requirements.txt -r backend/requirements-inference.txt
    cd backend
+   $env:APP_ENV = 'development'
+   $env:DATABASE_URL = 'sqlite+aiosqlite:///./valetiq_local.db'
+   $env:REDIS_MODE = 'memory'
+   python -m app.database.migrate
    python -m app.database.seed
-   uvicorn app.main:app --reload --port 8000
+   python -m uvicorn app.main:app --reload --port 8000 --no-access-log --log-level warning
    ```
    - OpenAPI Docs: `http://localhost:8000/docs`
    - Build the customer app with `npm run build` in `frontend/customer_web` before starting the backend if you want FastAPI to serve `http://localhost:8000/valet/REST-A`.
@@ -89,13 +93,14 @@ Use Python 3.11, Node.js 20 with npm, and Flutter 3.41.1 for the Android demo. S
    ```
    - Run the backend on `0.0.0.0:8000` for LAN access. Enter `http://10.0.2.2:8000/api/v1` for the Android emulator or `http://<host-LAN-IP>:8000/api/v1` on a phone on the same network. Use the development seed accounts.
 
-5. **Infrastructure-only Compose (local PostgreSQL and Redis):**
+5. **Operational Docker stack (PostgreSQL, Redis, API, admin and QR):**
    ```powershell
-   docker compose --env-file .env.example config --quiet
-   docker compose up -d postgres redis
+   docker compose -p valetiq-local --env-file .env.example --profile app build backend admin_dashboard
+   docker compose -p valetiq-local --env-file .env.example --profile app run --rm seed
+   docker compose -p valetiq-local --env-file .env.example --profile app up --no-build --wait
    ```
 
-   The app images can be built separately with `docker compose --profile app build backend admin_dashboard`. Complete application startup, customer containerization, and the streaming stack are follow-up phases. See the [repository audit](docs/audits/REPOSITORY_AUDIT.md).
+   Open `http://127.0.0.1:5173/` for admin and `http://127.0.0.1:5173/valet/REST-A` for the seeded customer flow. Seeding is optional and development-only. The production-oriented overlay requires explicit credentials and an HTTPS public origin. The optional data infrastructure profiles are separate from the verified operational stack. See the [runbook](docs/deployment/OPERATIONAL_STACK.md) and the [Phase 2 report](docs/reports/PHASE_02_DEPLOYMENT_REPORT.md).
 
 ---
 

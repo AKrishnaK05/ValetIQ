@@ -1,6 +1,9 @@
 # ValetIQ — System & Component Architecture
 
 ## Planes of Operation
+
+The planes below describe the capstone design. The [operational deployment](../deployment/OPERATIONAL_STACK.md) documents the verified admin, QR, API, PostgreSQL and Redis path. Streaming and downstream analytics remain separate deployment work.
+
 1. **Customer & Operational Channels:** WhatsApp Cloud API / Mock Simulator, Flutter Valet App, React Admin Dashboard.
 2. **Modular FastAPI Backend (`backend/`):**
    - `auth`, `tenancy`, `facilities`, `customers_vehicles`, `sessions`, `allocation_engine`, `dispatch_engine`, `retrieval_handover`, `whatsapp`, `notifications`, `payments_reviews`, `realtime`.

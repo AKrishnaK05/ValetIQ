@@ -3,9 +3,8 @@
 from __future__ import annotations
 
 import secrets
-import socket
 from urllib.parse import quote
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Request, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
@@ -80,19 +79,8 @@ async def list_businesses(
     ]
 
 
-def _build_qr_payload(biz: Business) -> dict:
-    settings = get_settings()
-    base = settings.PUBLIC_BASE_URL.rstrip("/") if settings.PUBLIC_BASE_URL else ""
-    if not base:
-        try:
-            s = socket.socket(socket.AF_INET, socket.SOCK_DGRAM)
-            s.connect(("8.8.8.8", 80))
-            lan_ip = s.getsockname()[0]
-            s.close()
-        except Exception:
-            lan_ip = "127.0.0.1"
-        base = f"http://{lan_ip}:8000"
-
+def _build_qr_payload(biz: Business, request: Request) -> dict:
+    base = (get_settings().PUBLIC_BASE_URL or str(request.base_url)).rstrip("/")
     identifier = biz.qr_token or biz.business_code
     qr_url = f"{base}/valet/{quote(identifier)}"
     return {
@@ -108,6 +96,7 @@ def _build_qr_payload(biz: Business) -> dict:
 @router.get("/{business_id}/qr")
 async def get_business_qr(
     business_id: str,
+    request: Request,
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
@@ -119,12 +108,13 @@ async def get_business_qr(
         biz.qr_token = secrets.token_urlsafe(16)
         await db.commit()
         await db.refresh(biz)
-    return _build_qr_payload(biz)
+    return _build_qr_payload(biz, request)
 
 
 @router.post("/{business_id}/qr/regenerate")
 async def regenerate_business_qr(
     business_id: str,
+    request: Request,
     current_user: User = Depends(require_roles(UserRole.SUPER_ADMIN, UserRole.BUSINESS_ADMIN)),
     db: AsyncSession = Depends(get_db),
 ):
@@ -135,13 +125,14 @@ async def regenerate_business_qr(
     biz.qr_token = secrets.token_urlsafe(16)
     await db.commit()
     await db.refresh(biz)
-    return _build_qr_payload(biz)
+    return _build_qr_payload(biz, request)
 
 
 @router.patch("/{business_id}/qr/status")
 async def update_business_qr_status(
     business_id: str,
     payload: BusinessQrStatusUpdate,
+    request: Request,
     current_user: User = Depends(require_roles(UserRole.SUPER_ADMIN, UserRole.BUSINESS_ADMIN)),
     db: AsyncSession = Depends(get_db),
 ):
@@ -152,7 +143,7 @@ async def update_business_qr_status(
     biz.qr_active = payload.qr_active
     await db.commit()
     await db.refresh(biz)
-    return _build_qr_payload(biz)
+    return _build_qr_payload(biz, request)
 
 
 @router.patch("/{business_id}/config")

@@ -1,6 +1,9 @@
 # Both current Dockerfiles use the repository root as their build context.
 **
 !backend/requirements*.txt
+!backend/alembic.ini
+!backend/alembic/env.py
+!backend/alembic/operational_versions/*.py
 !backend/app/
 !backend/app/**
 !machine_learning/__init__.py
@@ -14,6 +17,14 @@
 !frontend/admin_dashboard/vite.config.ts
 !frontend/admin_dashboard/src/
 !frontend/admin_dashboard/src/**
+!frontend/customer_web/index.html
+!frontend/customer_web/package.json
+!frontend/customer_web/package-lock.json
+!frontend/customer_web/tsconfig.json
+!frontend/customer_web/tsconfig.app.json
+!frontend/customer_web/vite.config.ts
+!frontend/customer_web/src/
+!frontend/customer_web/src/**
 !infrastructure/docker/backend.Dockerfile
 !infrastructure/docker/admin_dashboard.Dockerfile
 !infrastructure/docker/nginx.conf

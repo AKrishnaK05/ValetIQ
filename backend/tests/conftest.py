@@ -194,6 +194,7 @@ async def test_env(tmp_path):
         yield {"client": client, "SessionMaker": SessionMaker, **seed_ids}
 
     settings.ENABLE_BACKGROUND_WORKERS = orig_workers
+    set_redis_override(None)
     await engine.dispose()
 
 

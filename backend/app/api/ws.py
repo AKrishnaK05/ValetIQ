@@ -3,10 +3,14 @@
 from __future__ import annotations
 
 import asyncio
+from collections.abc import Awaitable, Callable
+from contextlib import suppress
+import logging
 from fastapi import APIRouter, WebSocket, WebSocketDisconnect, status
+from starlette.websockets import WebSocketState
 import jwt
 
-from app.core.redis_client import InMemoryRedis, get_redis
+from app.core.redis_client import InMemoryRedis, RedisError, RedisUnavailable, get_redis
 from app.core.security import decode_token
 from app.database.session import AsyncSessionLocal
 from app.models.operations import ValetSession
@@ -14,31 +18,63 @@ from app.models.users import ValetStaff
 from sqlalchemy import select
 
 ws_router = APIRouter(tags=["WebSockets"])
+logger = logging.getLogger(__name__)
+
+
+async def _relay_messages(websocket: WebSocket, next_message: Callable[[], Awaitable[str | None]]) -> None:
+    await websocket.accept()
+
+    async def send() -> None:
+        while True:
+            message = await next_message()
+            if message is not None:
+                await websocket.send_text(message)
+
+    async def receive_until_disconnect() -> None:
+        while (await websocket.receive())["type"] != "websocket.disconnect":
+            pass
+
+    tasks = (asyncio.create_task(send()), asyncio.create_task(receive_until_disconnect()))
+    try:
+        done, _ = await asyncio.wait(tasks, return_when=asyncio.FIRST_COMPLETED)
+        for task in done:
+            task.result()
+    finally:
+        for task in tasks:
+            task.cancel()
+        await asyncio.gather(*tasks, return_exceptions=True)
 
 
 async def _relay_channel(websocket: WebSocket, channel: str) -> None:
-    await websocket.accept()
-    redis = await get_redis()
+    try:
+        redis = await get_redis()
+        if isinstance(redis, InMemoryRedis):
+            queue = redis.subscribe_local(channel)
+            try:
+                await _relay_messages(websocket, queue.get)
+            finally:
+                redis.unsubscribe_local(channel, queue)
+            return
 
-    if isinstance(redis, InMemoryRedis):
-        q = redis.subscribe_local(channel)
-        try:
-            while True:
-                msg = await q.get()
-                await websocket.send_text(msg)
-        except WebSocketDisconnect:
-            redis.unsubscribe_local(channel, q)
-    else:
-        pubsub = redis.pubsub()
-        await pubsub.subscribe(channel)
-        try:
-            while True:
-                message = await pubsub.get_message(ignore_subscribe_messages=True, timeout=1.0)
-                if message and message.get("data"):
-                    await websocket.send_text(str(message["data"]))
-                await asyncio.sleep(0.05)
-        except WebSocketDisconnect:
-            await pubsub.unsubscribe(channel)
+        async with redis.pubsub() as pubsub:
+            await pubsub.subscribe(channel)
+            ack = await pubsub.get_message(timeout=0.75)
+            if not ack or ack.get("type") != "subscribe":
+                raise RedisUnavailable("Redis did not acknowledge subscription.")
+
+            async def next_message() -> str | None:
+                message = await pubsub.get_message(ignore_subscribe_messages=True, timeout=0.5)
+                return str(message["data"]) if message else None
+
+            await _relay_messages(websocket, next_message)
+    except WebSocketDisconnect:
+        return
+    except RedisError:
+        logger.warning("Redis WebSocket subscription unavailable")
+        with suppress(WebSocketDisconnect, RuntimeError):
+            if websocket.application_state == WebSocketState.CONNECTING:
+                await websocket.accept()
+            await websocket.close(code=status.WS_1013_TRY_AGAIN_LATER)
 
 
 @ws_router.websocket("/ws/valet")

@@ -66,4 +66,17 @@ jobs:
     steps:
       - uses: actions/checkout@v4
       - name: Validate Compose stack
-        run: docker compose --profile full config --quiet
+        run: docker compose --env-file .env.example --profile full config --quiet
+
+  operational-stack:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Install verification client dependencies
+        run: python -m pip install "httpx>=0.27" "websockets>=15"
+      - name: Build, migrate and verify isolated PostgreSQL and Redis stack
+        run: python -B infrastructure/testing/verify_operational_stack.py --recovery

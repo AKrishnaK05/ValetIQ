@@ -1,0 +1,24 @@
+# Use with --profile app and an explicitly provisioned environment file.
+x-production-environment: &production-environment
+  APP_ENV: production
+  SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY for production}
+  OTP_HMAC_SECRET: ${OTP_HMAC_SECRET:?Set OTP_HMAC_SECRET for production}
+  DATABASE_URL: ${DATABASE_URL:?Set DATABASE_URL for production}
+  REDIS_URL: ${REDIS_URL:?Set REDIS_URL for production}
+  CORS_ORIGINS: ${CORS_ORIGINS:?Set CORS_ORIGINS to a JSON list of HTTPS origins}
+  PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:?Set PUBLIC_BASE_URL to the external HTTPS origin}
+  ENABLE_BACKGROUND_WORKERS: ${ENABLE_BACKGROUND_WORKERS:-false}
+
+services:
+  postgres:
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?Set POSTGRES_PASSWORD for production}
+  redis:
+    environment:
+      REDIS_PASSWORD: ${REDIS_PASSWORD:?Set REDIS_PASSWORD for production}
+  migrate:
+    environment: *production-environment
+  backend:
+    environment: *production-environment
+  seed:
+    environment: *production-environment

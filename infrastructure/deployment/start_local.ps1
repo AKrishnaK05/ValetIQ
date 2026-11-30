@@ -1,11 +1,27 @@
-# ValetIQ Local Development Launcher (Backend + Admin Dashboard)
-Write-Host "Starting ValetIQ Backend & Customer Web App on http://localhost:8000 ..." -ForegroundColor Green
-Push-Location backend
-python -m app.database.seed
-Start-Process -NoNewWindow python -m "uvicorn app.main:app --host 0.0.0.0 --port 8000"
-Pop-Location
+# Host-only development. Use a separate SQLite file from the old dev database.
+$repo = Resolve-Path (Join-Path $PSScriptRoot '../..')
+$env:APP_ENV = 'development'
+$env:REDIS_MODE = 'memory'
+$env:DATABASE_URL = 'sqlite+aiosqlite:///./valetiq_local.db'
 
-Write-Host "Starting ValetIQ Admin Dashboard on http://localhost:5173 ..." -ForegroundColor Cyan
-Push-Location frontend/admin_dashboard
-npm run dev
-Pop-Location
+Push-Location (Join-Path $repo 'backend')
+try {
+    python -m app.database.migrate
+    if ($LASTEXITCODE -ne 0) { throw 'Local database migration failed.' }
+    python -m app.database.seed
+    if ($LASTEXITCODE -ne 0) { throw 'Demo seeding failed.' }
+    Write-Host 'Starting ValetIQ API on http://127.0.0.1:8000'
+    Start-Process -WindowStyle Hidden python -ArgumentList @(
+        '-m', 'uvicorn', 'app.main:app', '--host', '127.0.0.1', '--port', '8000',
+        '--no-access-log', '--log-level', 'warning'
+    )
+} finally {
+    Pop-Location
+}
+
+Push-Location (Join-Path $repo 'frontend/admin_dashboard')
+try {
+    npm run dev
+} finally {
+    Pop-Location
+}

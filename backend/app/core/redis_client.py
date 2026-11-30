@@ -1,107 +1,120 @@
-"""Redis client abstraction with graceful in-memory fallback for local/test execution."""
+"""Shared Redis connections and the explicit single-process development substitute."""
 
 from __future__ import annotations
 
 import asyncio
 from collections import defaultdict
 import time
-from typing import Any
 
 from app.core.config import get_settings
 
 try:
-    import redis.asyncio as aioredis  # type: ignore
+    from redis.asyncio import Redis
+    from redis.asyncio.retry import Retry
+    from redis.backoff import NoBackoff
+    from redis.exceptions import RedisError
 except ImportError:
-    aioredis = None
+    Redis = None
+
+    class RedisError(Exception):
+        pass
+
+
+class RedisUnavailable(RedisError):
+    """The configured Redis dependency cannot be used."""
+
+
+_INCREMENT_WINDOW = """
+local count = redis.call('INCR', KEYS[1])
+if redis.call('TTL', KEYS[1]) == -1 then
+    redis.call('EXPIRE', KEYS[1], ARGV[1])
+end
+return count
+"""
 
 
 class InMemoryRedis:
-    """Thread/async-safe subset of Redis commands for tests and Redis-free dev runs."""
+    """Single-event-loop substitute for tests and explicitly Redis-free development."""
 
     def __init__(self) -> None:
-        self._store: dict[str, tuple[Any, float | None]] = {}
-        self._subscribers: dict[str, list[asyncio.Queue]] = defaultdict(list)
+        self._windows: dict[str, tuple[int, float]] = {}
+        self._subscribers: dict[str, set[asyncio.Queue[str]]] = defaultdict(set)
 
-    async def get(self, key: str) -> str | None:
-        item = self._store.get(key)
-        if item is None:
-            return None
-        val, exp = item
-        if exp is not None and time.monotonic() > exp:
-            self._store.pop(key, None)
-            return None
-        return val
-
-    async def set(self, key: str, value: str, ex: int | None = None, nx: bool = False) -> bool:
-        if nx and await self.get(key) is not None:
-            return False
-        exp = (time.monotonic() + ex) if ex else None
-        self._store[key] = (value, exp)
-        return True
-
-    async def delete(self, *keys: str) -> int:
-        removed = 0
-        for k in keys:
-            if k in self._store:
-                self._store.pop(k, None)
-                removed += 1
-        return removed
-
-    async def incr(self, key: str) -> int:
-        cur = await self.get(key)
-        nxt = int(cur or 0) + 1
-        exp = self._store.get(key, (None, None))[1]
-        self._store[key] = (str(nxt), exp)
-        return nxt
-
-    async def expire(self, key: str, seconds: int) -> bool:
-        val = await self.get(key)
-        if val is None:
-            return False
-        self._store[key] = (val, time.monotonic() + seconds)
-        return True
+    async def increment_window(self, key: str, seconds: int) -> int:
+        now = time.monotonic()
+        count, expiry = self._windows.get(key, (0, now))
+        if expiry <= now:
+            count, expiry = 0, now + seconds
+        self._windows[key] = (count + 1, expiry)
+        return count + 1
 
     async def publish(self, channel: str, message: str) -> int:
-        queues = self._subscribers.get(channel, [])
-        for q in queues:
-            await q.put(message)
+        queues = self._subscribers.get(channel, set())
+        for queue in queues:
+            queue.put_nowait(message)
         return len(queues)
 
-    def subscribe_local(self, channel: str) -> asyncio.Queue:
-        q: asyncio.Queue = asyncio.Queue()
-        self._subscribers[channel].append(q)
-        return q
+    def subscribe_local(self, channel: str) -> asyncio.Queue[str]:
+        queue: asyncio.Queue[str] = asyncio.Queue()
+        self._subscribers[channel].add(queue)
+        return queue
 
-    def unsubscribe_local(self, channel: str, q: asyncio.Queue) -> None:
-        if channel in self._subscribers and q in self._subscribers[channel]:
-            self._subscribers[channel].remove(q)
+    def unsubscribe_local(self, channel: str, queue: asyncio.Queue[str]) -> None:
+        self._subscribers[channel].discard(queue)
+        if not self._subscribers[channel]:
+            del self._subscribers[channel]
 
     async def ping(self) -> bool:
         return True
 
 
-_redis_instance: Any = None
+_redis_instance: Redis | InMemoryRedis | None = None
+_redis_override: InMemoryRedis | None = None
 
 
-async def get_redis() -> Any:
+async def get_redis() -> Redis | InMemoryRedis:
     global _redis_instance
-    if _redis_instance is not None:
-        return _redis_instance
-
     settings = get_settings()
-    if aioredis is not None:
+    local_mode = settings.APP_ENV.lower() in {"development", "test"}
+    if _redis_override is not None and local_mode:
+        return _redis_override
+    if settings.REDIS_MODE == "memory":
+        if not local_mode:
+            raise RedisUnavailable("In-memory Redis is disabled in this environment.")
+        if _redis_instance is None:
+            _redis_instance = InMemoryRedis()
+    elif _redis_instance is None or isinstance(_redis_instance, InMemoryRedis):
+        if Redis is None:
+            raise RedisUnavailable("The Redis client package is unavailable.")
         try:
-            client = aioredis.from_url(settings.REDIS_URL, decode_responses=True)
-            await client.ping()
-            _redis_instance = client
-            return _redis_instance
-        except Exception:
-            pass
-
-    _redis_instance = InMemoryRedis()
+            _redis_instance = Redis.from_url(
+                settings.REDIS_URL,
+                decode_responses=True,
+                socket_connect_timeout=1,
+                socket_timeout=1,
+                health_check_interval=15,
+                # A timed-out write may have succeeded. Let the next request reconnect.
+                retry=Retry(NoBackoff(), 0),
+            )
+        except (TypeError, ValueError) as error:
+            raise RedisUnavailable("The Redis connection configuration is invalid.") from error
     return _redis_instance
 
 
-def set_redis_override(client: Any) -> None:
+async def increment_window(key: str, seconds: int) -> int:
+    client = await get_redis()
+    if isinstance(client, InMemoryRedis):
+        return await client.increment_window(key, seconds)
+    return int(await client.eval(_INCREMENT_WINDOW, 1, key, seconds))
+
+
+async def close_redis() -> None:
     global _redis_instance
-    _redis_instance = client
+    instance, _redis_instance = _redis_instance, None
+    if instance is not None and not isinstance(instance, InMemoryRedis):
+        await instance.aclose()
+
+
+def set_redis_override(client: InMemoryRedis | None) -> None:
+    global _redis_override
+    _redis_override = client

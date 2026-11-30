@@ -4,12 +4,14 @@ from __future__ import annotations
 
 from datetime import datetime, timezone
 import json
+import logging
 import uuid
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.redis_client import get_redis
+from app.core.redis_client import RedisError, get_redis
 from app.models.operations import AuditLog, OutboxEvent
 
+logger = logging.getLogger(__name__)
 
 async def record_domain_event(
     db: AsyncSession,
@@ -70,6 +72,6 @@ async def broadcast_realtime(channel: str, event_type: str, data: dict) -> None:
         redis = await get_redis()
         msg = json.dumps({"type": event_type, "data": data}, default=str)
         await redis.publish(channel, msg)
-    except Exception:
-        # Real-time WebSocket push failure must never break OLTP commits
-        pass
+    except RedisError:
+        # WebSocket updates are best effort. Persisted operations remain authoritative.
+        logger.warning("Redis realtime delivery unavailable")

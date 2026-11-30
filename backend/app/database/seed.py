@@ -5,8 +5,9 @@ from __future__ import annotations
 import asyncio
 from sqlalchemy import select
 
+from app.core.config import get_settings
 from app.core.security import hash_password
-from app.database.session import AsyncSessionLocal, Base, engine
+from app.database.session import AsyncSessionLocal
 from app.models.enums import BusinessType, UserRole, ValetAvailability, VehicleSize
 from app.models.tenancy import (
     Business,
@@ -18,8 +19,8 @@ from app.models.users import User, ValetStaff
 
 
 async def seed_demo_data() -> None:
-    async with engine.begin() as conn:
-        await conn.run_sync(Base.metadata.create_all)
+    if get_settings().APP_ENV.lower() != "development":
+        raise SystemExit("Demo seeding requires APP_ENV=development and an already migrated database.")
 
     async with AsyncSessionLocal() as db:
         existing = (await db.execute(select(User).where(User.email == "superadmin@valetiq.com"))).scalar_one_or_none()

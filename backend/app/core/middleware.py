@@ -52,6 +52,11 @@ class MetricsRegistry:
 metrics = MetricsRegistry()
 
 
+def _route_path(request: Request) -> str:
+    # Log route templates so ticket credentials in URL paths stay out of logs.
+    return getattr(request.scope.get("route"), "path", None) or "<unmatched>"
+
+
 class ProductionHardeningMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
         req_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex
@@ -67,7 +72,7 @@ class ProductionHardeningMiddleware(BaseHTTPMiddleware):
                         "event": "unhandled_exception",
                         "request_id": req_id,
                         "method": request.method,
-                        "path": request.url.path,
+                        "path": _route_path(request),
                         "duration_ms": duration_ms,
                         "error_type": type(exc).__name__,
                     }
@@ -94,7 +99,7 @@ class ProductionHardeningMiddleware(BaseHTTPMiddleware):
                     "event": "http_request",
                     "request_id": req_id,
                     "method": request.method,
-                    "path": request.url.path,
+                    "path": _route_path(request),
                     "status_code": response.status_code,
                     "duration_ms": duration_ms,
                 }

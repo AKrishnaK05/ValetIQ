@@ -1,69 +1,120 @@
+x-app-image: &app-image
+  image: ${COMPOSE_PROJECT_NAME:-valetiq}-backend:operational
+  build:
+    context: .
+    dockerfile: infrastructure/docker/backend.Dockerfile
+
+x-app-environment: &app-environment
+  APP_ENV: ${APP_ENV:-development}
+  SECRET_KEY: ${SECRET_KEY:-}
+  OTP_HMAC_SECRET: ${OTP_HMAC_SECRET:-}
+  DATABASE_URL: ${DATABASE_URL:-postgresql+asyncpg://${POSTGRES_USER:-valetiq_user}:${POSTGRES_PASSWORD:-valetiq_local_postgres}@postgres:5432/${POSTGRES_DB:-valetiq}}
+  REDIS_URL: ${REDIS_URL:-redis://:${REDIS_PASSWORD:-valetiq_local_redis}@redis:6379/0}
+  REDIS_MODE: server
+  RATE_LIMIT_ENABLED: "true"
+  CORS_ORIGINS: '${CORS_ORIGINS:-["http://127.0.0.1:5173","http://localhost:5173"]}'
+  PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
+  ENABLE_BACKGROUND_WORKERS: ${ENABLE_BACKGROUND_WORKERS:-false}
+  REMINDER_POLL_INTERVAL_SEC: ${REMINDER_POLL_INTERVAL_SEC:-15}
+  NOTIFICATION_CHANNEL: ${NOTIFICATION_CHANNEL:-IN_APP}
+  LOCAL_MEDIA_DIR: /app/uploads
+
 services:
   postgres:
     image: postgres:15-alpine
-    container_name: valetiq-postgres
     environment:
       POSTGRES_DB: ${POSTGRES_DB:-valetiq}
       POSTGRES_USER: ${POSTGRES_USER:-valetiq_user}
-      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-valetiq_pass}
-    ports:
-      - "5432:5432"
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:-valetiq_local_postgres}
     volumes:
       - postgres_data:/var/lib/postgresql/data
-      - ./docs/database/schema.sql:/docker-entrypoint-initdb.d/01_schema.sql:ro
+    networks: [operational]
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U ${POSTGRES_USER:-valetiq_user} -d ${POSTGRES_DB:-valetiq}"]
-      interval: 5s
-      timeout: 5s
-      retries: 5
+      test: ["CMD-SHELL", 'pg_isready -h 127.0.0.1 -U "$$POSTGRES_USER" -d "$$POSTGRES_DB"']
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
 
   redis:
     image: redis:7-alpine
-    container_name: valetiq-redis
-    ports:
-      - "6379:6379"
-    healthcheck:
-      test: ["CMD", "redis-cli", "ping"]
-      interval: 5s
-      timeout: 3s
-      retries: 5
-
-  backend:
-    build:
-      context: .
-      dockerfile: infrastructure/docker/backend.Dockerfile
-    profiles: ["app", "full"]
-    container_name: valetiq-backend
     environment:
-      APP_ENV: production
-      DATABASE_URL: postgresql+asyncpg://${POSTGRES_USER:-valetiq_user}:${POSTGRES_PASSWORD:-valetiq_pass}@postgres:5432/${POSTGRES_DB:-valetiq}
-      REDIS_URL: redis://redis:6379/0
-      NOTIFICATION_CHANNEL: ${NOTIFICATION_CHANNEL:-IN_APP}
-    ports:
-      - "8000:8000"
+      REDIS_PASSWORD: ${REDIS_PASSWORD:-valetiq_local_redis}
+    command: ["/bin/sh", "-ec", 'exec redis-server --appendonly yes --requirepass "$$REDIS_PASSWORD"']
+    volumes:
+      - redis_data:/data
+    networks: [operational]
+    healthcheck:
+      test: ["CMD-SHELL", 'REDISCLI_AUTH="$$REDIS_PASSWORD" redis-cli ping | grep -qx PONG']
+      interval: 3s
+      timeout: 3s
+      retries: 20
+    restart: unless-stopped
+
+  migrate:
+    <<: *app-image
+    profiles: [app, full]
+    environment: *app-environment
+    command: ["python", "-m", "app.database.migrate"]
+    networks: [operational]
     depends_on:
       postgres:
         condition: service_healthy
+    restart: "no"
+
+  seed:
+    <<: *app-image
+    profiles: [seed]
+    environment: *app-environment
+    command: ["python", "-m", "app.database.seed"]
+    networks: [operational]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    restart: "no"
+
+  backend:
+    <<: *app-image
+    profiles: [app, full]
+    environment: *app-environment
+    volumes:
+      - media_data:/app/uploads
+    networks: [operational]
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
       redis:
         condition: service_healthy
+    healthcheck:
+      test: ["CMD", "python", "-c", "from urllib.request import urlopen; urlopen('http://127.0.0.1:8000/health/ready', timeout=3).close()"]
+      interval: 4s
+      timeout: 4s
+      retries: 15
+    restart: unless-stopped
 
   admin_dashboard:
     build:
       context: .
       dockerfile: infrastructure/docker/admin_dashboard.Dockerfile
-    profiles: ["app", "full"]
-    container_name: valetiq-admin-dashboard
+    profiles: [app, full]
     ports:
-      - "5173:80"
+      - "127.0.0.1:${GATEWAY_PORT:-5173}:80"
+    networks: [ingress, operational]
     depends_on:
-      - backend
+      backend:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-O", "/dev/null", "http://127.0.0.1/health/ready"]
+      interval: 5s
+      timeout: 4s
+      retries: 12
+    restart: unless-stopped
 
   kafka:
     image: bitnami/kafka:3.7
-    profiles: ["streaming", "full"]
-    container_name: valetiq-kafka
+    profiles: [streaming, full]
     ports:
-      - "9092:9092"
+      - "127.0.0.1:9092:9092"
     environment:
       KAFKA_CFG_NODE_ID: 0
       KAFKA_CFG_PROCESS_ROLES: controller,broker
@@ -76,33 +127,38 @@ services:
 
   minio:
     image: minio/minio:latest
-    profiles: ["data", "full"]
-    container_name: valetiq-minio
+    profiles: [data, full]
     command: server /data --console-address ":9001"
     environment:
-      MINIO_ROOT_USER: valetiq_minio
-      MINIO_ROOT_PASSWORD: valetiq_minio_pass
+      MINIO_ROOT_USER: ${MINIO_ROOT_USER:-valetiq_minio}
+      MINIO_ROOT_PASSWORD: ${MINIO_ROOT_PASSWORD:-valetiq_minio_pass}
     ports:
-      - "9000:9000"
-      - "9001:9001"
+      - "127.0.0.1:9000:9000"
+      - "127.0.0.1:9001:9001"
     volumes:
       - minio_data:/data
 
   airflow:
     image: apache/airflow:2.9.2-python3.11
-    profiles: ["airflow", "full"]
-    container_name: valetiq-airflow
+    profiles: [airflow, full]
     command: standalone
     environment:
       AIRFLOW__CORE__EXECUTOR: LocalExecutor
       AIRFLOW__CORE__LOAD_EXAMPLES: "False"
     ports:
-      - "8080:8080"
+      - "127.0.0.1:8080:8080"
     volumes:
       - ./data_engineering/airflow/dags:/opt/airflow/dags
       - ./data:/opt/airflow/data
       - ./data_engineering:/opt/airflow/data_engineering
 
+networks:
+  ingress:
+  operational:
+    internal: true
+
 volumes:
   postgres_data:
+  redis_data:
+  media_data:
   minio_data:
