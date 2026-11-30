@@ -82,6 +82,8 @@ class Settings(BaseSettings):
     OTP_TTL_SECONDS: int = 600
     OTP_MAX_ATTEMPTS: int = 5
     OTP_HMAC_SECRET: str = "dev-otp-hmac-secret-change-in-production"
+    CUSTOMER_FEEDBACK_HOURS: int = 48
+    VALET_MAX_ACTIVE_ASSIGNMENTS: int = 3
 
     LOCAL_MEDIA_DIR: str = "./uploads"
     MAX_PHOTO_SIZE_BYTES: int = 5 * 1024 * 1024

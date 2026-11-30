@@ -3,14 +3,19 @@
 from __future__ import annotations
 
 from fastapi import APIRouter, Depends, HTTPException, status
-import jwt
+import logging
+import time
+from datetime import datetime, timezone
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.dependencies import assert_business_access, get_current_user, require_roles
+from app.core.customer_access import ticket_digest
+from app.core.dependencies import assert_business_access, authenticated_user, get_current_user, require_roles
 from app.core.exceptions import ConflictError
 from app.core.rate_limit import rate_limit
-from app.core.security import create_token, decode_token, hash_password, verify_password
+from app.core.redis_client import RedisError, get_redis
+from app.core.security_audit import audit
+from app.core.security import create_token, hash_password, verify_password
 from app.database.session import get_db
 from app.models.enums import UserRole
 from app.models.users import User, ValetStaff
@@ -23,12 +28,14 @@ from app.schemas.auth import (
 )
 
 router = APIRouter(prefix="/auth", tags=["Auth"])
+logger = logging.getLogger("valetiq.http.security")
 
 
 @router.post("/login", response_model=TokenResponse, dependencies=[Depends(rate_limit("auth_login", max_requests=20, window_sec=60))])
 async def login(payload: LoginRequest, db: AsyncSession = Depends(get_db)):
     user = (await db.execute(select(User).where(User.email == payload.email))).scalar_one_or_none()
     if user is None or not verify_password(payload.password, user.password_hash) or not user.is_active:
+        logger.info("Authentication failed")
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"code": "INVALID_CREDENTIALS", "message": "Invalid email or password"},
@@ -45,25 +52,22 @@ async def login(payload: LoginRequest, db: AsyncSession = Depends(get_db)):
     )
 
 
-@router.post("/refresh", response_model=TokenResponse)
+@router.post("/refresh", response_model=TokenResponse, dependencies=[Depends(rate_limit("auth_refresh", max_requests=30))])
 async def refresh_token(payload: RefreshRequest, db: AsyncSession = Depends(get_db)):
+    user, claims = await authenticated_user(db, payload.refresh_token, kind="refresh", lock_account=True)
     try:
-        claims = decode_token(payload.refresh_token)
-    except jwt.PyJWTError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail={"code": "INVALID_REFRESH_TOKEN", "message": f"Invalid refresh token: {exc}"},
-        ) from exc
-
-    if claims.get("type") != "refresh":
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail={"code": "WRONG_TOKEN_TYPE", "message": "Refresh token required"})
-
-    user = (await db.execute(select(User).where(User.user_id == claims.get("sub"), User.is_active.is_(True)))).scalar_one_or_none()
-    if user is None:
-        raise HTTPException(status_code=status.HTTP_401_UNAUTHORIZED, detail={"code": "USER_NOT_FOUND", "message": "User not found"})
+        redis = await get_redis()
+        unused = await redis.set(f"refresh-used:{ticket_digest(payload.refresh_token)}", "1",
+                                 ex=max(1, int(claims["exp"] - time.time()) + 1), nx=True)
+    except RedisError:
+        raise HTTPException(503, detail={"code": "AUTH_UNAVAILABLE", "message": "Token renewal temporarily unavailable"}) from None
+    if not unused:
+        logger.info("Refresh credential reuse declined")
+        raise HTTPException(401, detail={"code": "REFRESH_REPLAY", "message": "Refresh credential was already used"})
 
     access = create_token(user.user_id, user.role.value, user.business_id, token_type="access")
     refresh = create_token(user.user_id, user.role.value, user.business_id, token_type="refresh")
+    await db.commit()
     return TokenResponse(
         access_token=access,
         refresh_token=refresh,
@@ -85,6 +89,17 @@ async def me(current_user: User = Depends(get_current_user)):
     )
 
 
+@router.post("/logout", status_code=status.HTTP_204_NO_CONTENT)
+async def logout(user: User = Depends(get_current_user), db: AsyncSession = Depends(get_db)):
+    locked_user = await db.scalar(select(User).where(User.user_id == user.user_id)
+                                  .with_for_update().execution_options(populate_existing=True))
+    if locked_user is None:
+        return
+    locked_user.auth_revoked_at = datetime.now(timezone.utc)
+    audit(db, "STAFF_TOKENS_REVOKED", actor_type="STAFF", actor_id=locked_user.user_id, business_id=locked_user.business_id)
+    await db.commit()
+
+
 @router.post("/users", response_model=UserResponse, status_code=status.HTTP_201_CREATED)
 async def create_user(
     payload: UserCreateRequest,
@@ -99,6 +114,8 @@ async def create_user(
             assert_business_access(current_user, target_biz)
     else:
         target_biz = payload.business_id
+    if payload.role != UserRole.SUPER_ADMIN and not target_biz:
+        raise HTTPException(400, detail={"code": "BUSINESS_REQUIRED", "message": "Staff must belong to a business"})
 
     existing = (await db.execute(select(User).where((User.email == payload.email) | (User.phone == payload.phone)))).scalar_one_or_none()
     if existing is not None:
@@ -126,6 +143,8 @@ async def create_user(
             )
         )
 
+    audit(db, "STAFF_CREATED", actor_type="STAFF", actor_id=current_user.user_id,
+          business_id=target_biz, user_id=user.user_id, role=user.role.value)
     await db.commit()
     await db.refresh(user)
     return UserResponse(

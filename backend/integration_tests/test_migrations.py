@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import asyncio
 from pathlib import Path
+from datetime import datetime, timezone
+from hashlib import sha256
 import os
 
 import pytest
@@ -11,11 +13,11 @@ import sqlalchemy as sa
 from sqlalchemy.engine import URL
 from sqlalchemy.ext.asyncio import create_async_engine
 
-from app.database.session import Base
+from app.database.schema_0003 import schema as phase2_schema
 from app.models import Business
 from app.models.enums import BusinessType
 
-HEAD = "0003_operational_baseline"
+HEAD = "0004_security_boundaries"
 LEGACY_BASE = "0001_initial_schema"
 LEGACY_QR = "0002_qr_customer_web_app"
 
@@ -52,7 +54,7 @@ async def test_postgres_adopts_verified_orm_schema(isolated_database, migration,
     engine = create_async_engine(isolated_database)
     try:
         async with engine.begin() as connection:
-            await connection.run_sync(Base.metadata.create_all)
+            await connection.run_sync(phase2_schema.create_all)
             await connection.execute(sa.insert(Business.__table__).values(
                 business_id="fixture-business", business_code="ADOPT-FIXTURE",
                 business_name="Preserved Business", address="Synthetic address", business_type=BusinessType.CAFE,
@@ -106,13 +108,60 @@ async def test_legacy_sql_is_detected_and_left_intact(isolated_database, migrati
         await connection.close()
 
 
+async def test_forward_security_migration_from_phase2_preserves_custody(isolated_database, migration):
+    start = migration(isolated_database, revision="0003_operational_baseline")
+    assert start.returncode == 0, start.stderr
+    engine = create_async_engine(isolated_database)
+    raw_token = "synthetic-prior-ticket"
+    now = datetime.now(timezone.utc)
+    try:
+        async with engine.begin() as db:
+            await db.execute(sa.insert(Business.__table__).values(
+                business_id="legacy-venue", business_code="P3-LEGACY", business_name="Legacy Venue",
+                address="Synthetic address", business_type=BusinessType.CAFE,
+            ))
+            await db.execute(phase2_schema.tables["customers"].insert().values(
+                customer_id="legacy-guest", phone_number="+15550104242", registration_date=now,
+                customer_type="WALK_IN", customer_segment="STANDARD", is_synthetic=True,
+            ))
+            await db.execute(phase2_schema.tables["vehicles"].insert().values(
+                vehicle_id="legacy-car", customer_id="legacy-guest", registration_number="SYNTHOLD",
+                vehicle_model="Synthetic", vehicle_type="SEDAN", vehicle_size="STANDARD",
+                fuel_type="PETROL", created_at=now,
+            ))
+            await db.execute(phase2_schema.tables["valet_sessions"].insert().values(
+                session_id="prior-session", ticket_code="VIQ-LEGACY", customer_token=raw_token,
+                customer_id="legacy-guest", vehicle_id="legacy-car", business_id="legacy-venue",
+                session_status="READY_FOR_PICKUP", request_timestamp=now, is_synthetic=True,
+                otp_hash="legacy-verifier", otp_expires_at=now, otp_attempts=0,
+            ))
+            await db.execute(phase2_schema.tables["notification_logs"].insert().values(
+                notification_id="legacy-notice", session_id="prior-session", channel="IN_APP",
+                template_name="HANDOVER_OTP", delivery_status="SENT", sent_at=now,
+                payload={"otp": "000000", "ticket_code": "VIQ-LEGACY"},
+            ))
+        result = migration(isolated_database)
+        assert result.returncode == 0, result.stderr
+        async with engine.connect() as db:
+            stored = (await db.execute(sa.text(
+                "SELECT customer_token, customer_id, otp_hash, session_status FROM valet_sessions WHERE session_id = 'prior-session'"
+            ))).one()
+            assert tuple(stored) == (sha256(raw_token.encode()).hexdigest(), "legacy-guest", None, "READY_FOR_PICKUP")
+            assert await db.scalar(sa.text("SELECT payload FROM notification_logs WHERE notification_id = 'legacy-notice'")) == {
+                "ticket_code": "VIQ-LEGACY",
+            }
+            assert await db.scalar(sa.text("SELECT version_num FROM valetiq_schema_version")) == HEAD
+    finally:
+        await engine.dispose()
+
+
 async def test_sqlite_adopts_startup_era_qr_columns(tmp_path, monkeypatch, migration):
     monkeypatch.setenv("APP_ENV", "development")
     url = URL.create("sqlite+aiosqlite", database=str(tmp_path / "sqlite-adoption.db"))
     engine = create_async_engine(url)
     try:
         async with engine.begin() as connection:
-            await connection.run_sync(Base.metadata.create_all)
+            await connection.run_sync(phase2_schema.create_all)
             await connection.execute(sa.insert(Business.__table__).values(
                 business_id="sqlite-preserved", business_code="SQLITE-OLD",
                 business_name="SQLite Business", address="Synthetic address", business_type=BusinessType.CAFE,

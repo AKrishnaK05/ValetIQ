@@ -3,11 +3,20 @@
 from __future__ import annotations
 
 from datetime import datetime, timezone
+import hashlib
+import hmac
+import json
+import re
 import secrets
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.exceptions import BadRequestError, ConflictError, NotFoundError
+from app.core.config import get_settings
+from app.core.customer_access import new_ticket_token, ticket_digest, ticket_live
+from app.core.exceptions import BadRequestError, ConflictError, ForbiddenError, NotFoundError
+from app.core.rate_limit import enforce_admin_pin_budget
+from app.core.resources import active_assignment, ensure_capacity, facility_linked, lock_business, locked_session, require_assignment
+from app.core.security_audit import audit
 from app.models.enums import (
     ParkingAssignmentStatus,
     SessionStatus,
@@ -18,6 +27,7 @@ from app.models.enums import (
     VehicleSize,
 )
 from app.models.operations import (
+    NotificationLog,
     ParkingAssignment,
     Payment,
     ValetAssignment,
@@ -28,7 +38,7 @@ from app.models.tenancy import Business, ParkingFacility, ParkingSpace
 from app.models.users import Customer, ValetStaff, Vehicle
 from app.services.allocation import allocate_parking_space
 from app.services.dispatch import assign_best_valet
-from app.services.event_bus import broadcast_realtime, record_domain_event
+from app.services.event_bus import broadcast_realtime, commit_with_realtime, record_domain_event
 from app.services.notification_service import (
     cancel_pending_reminders,
     dispatch_customer_notification,
@@ -48,8 +58,7 @@ def _ensure_tz(dt: datetime | None) -> datetime | None:
 
 
 def _generate_ticket_code() -> str:
-    num = secrets.randbelow(900000) + 100000
-    return f"VIQ-{num}"
+    return f"VIQ-{secrets.token_hex(8).upper()}"
 
 
 async def _broadcast_session_update(session: ValetSession, extra: dict | None = None) -> None:
@@ -58,7 +67,7 @@ async def _broadcast_session_update(session: ValetSession, extra: dict | None = 
         payload.update(extra)
     await broadcast_realtime(f"admin:{session.business_id}", "session.updated", payload)
     if session.customer_token:
-        await broadcast_realtime(f"customer:{session.customer_token}", "session.updated", payload)
+        await broadcast_realtime(f"customer:{session.session_id}", "session.updated", payload)
 
 
 async def _release_valet_if_idle(valet: ValetStaff | None) -> None:
@@ -66,7 +75,8 @@ async def _release_valet_if_idle(valet: ValetStaff | None) -> None:
         return
     valet.active_assignment_count = max(0, valet.active_assignment_count - 1)
     if valet.active_assignment_count == 0:
-        valet.availability_status = ValetAvailability.AVAILABLE
+        if valet.availability_status in (ValetAvailability.BUSY_COLLECTION, ValetAvailability.BUSY_RETRIEVAL):
+            valet.availability_status = ValetAvailability.AVAILABLE
         # Stop live GPS tracking once vehicle is parked or delivered
         valet.gps_tracking_active = False
         valet.current_lat = None
@@ -86,17 +96,57 @@ async def create_valet_request(
     fuel_type: str,
     vehicle_color: str | None = None,
     channel: str = "QR_WEB",
-) -> tuple[ValetSession, dict | None]:
-    biz = (await db.execute(select(Business).where(Business.business_id == business_id, Business.is_active.is_(True)))).scalar_one_or_none()
-    if biz is None:
+    idempotency_key: str | None = None,
+    caller_scope: str = "qr",
+) -> tuple[ValetSession, dict | None, str]:
+    biz = await lock_business(db, business_id)
+    if not biz.is_active or (channel == "QR_WEB" and not biz.qr_active):
         raise NotFoundError("BUSINESS_NOT_FOUND", "Business not found or inactive")
+    reg_norm = registration_number.strip().upper()
+    request_key = fingerprint = None
+    customer_token = new_ticket_token()
+    if idempotency_key:
+        if not re.fullmatch(r"[A-Za-z0-9_-]{22,128}", idempotency_key):
+            raise BadRequestError("INVALID_IDEMPOTENCY_KEY", "Use an opaque, URL-safe request key")
+        secret = get_settings().SECRET_KEY.encode()
+        scope = json.dumps([business_id, channel, caller_scope, idempotency_key], separators=(",", ":")).encode()
+        request_key = hmac.new(secret, b"valetiq-intake-key:" + scope, hashlib.sha256).hexdigest()
+        fingerprint = hmac.new(secret, json.dumps([
+            customer_phone, customer_name, reg_norm, vehicle_model, vehicle_type,
+            vehicle_size.value, fuel_type, vehicle_color,
+        ]).encode(), hashlib.sha256).hexdigest()
+        customer_token = hmac.new(secret, b"valetiq-intake-ticket:" + scope, hashlib.sha256).hexdigest()
+        existing = await db.scalar(select(ValetSession).where(
+            ValetSession.business_id == business_id, ValetSession.request_key == request_key,
+        ))
+        if existing is not None:
+            if not hmac.compare_digest(existing.request_fingerprint or "", fingerprint):
+                raise ConflictError("IDEMPOTENCY_CONFLICT", "Request key is already bound to another payload")
+            if not ticket_live(existing) or existing.customer_token != ticket_digest(customer_token):
+                raise ConflictError("IDEMPOTENCY_EXPIRED", "The original ticket is no longer available")
+            assignment = await active_assignment(db, existing.session_id, ValetAssignmentType.COLLECTION)
+            assigned = None
+            if assignment is not None:
+                staff = await db.get(ValetStaff, assignment.valet_id)
+                assigned = {"valet_id": assignment.valet_id, "employee_name": staff.employee_name,
+                            "eta_sec": assignment.estimated_duration_sec}
+            return existing, assigned, customer_token
+
+    duplicate = await db.scalar(select(ValetSession.session_id).join(Vehicle).where(
+        ValetSession.business_id == business_id,
+        Vehicle.registration_number == reg_norm,
+        ValetSession.session_status.notin_([SessionStatus.COMPLETED, SessionStatus.CANCELLED]),
+    ).limit(1))
+    if duplicate:
+        raise ConflictError("ACTIVE_SESSION_EXISTS", "This venue already has an active ticket for the vehicle")
 
     phone_norm = customer_phone.strip() if customer_phone and customer_phone.strip() else f"WEB-{secrets.token_hex(6)}"
 
     # Lookup or create customer
-    cust = (await db.execute(select(Customer).where(Customer.phone_number == phone_norm))).scalar_one_or_none()
+    cust = (await db.execute(select(Customer).where(Customer.business_id == business_id, Customer.phone_number == phone_norm))).scalar_one_or_none()
     if cust is None:
         cust = Customer(
+            business_id=business_id,
             customer_name=customer_name,
             phone_number=phone_norm,
             customer_type="WALK_IN",
@@ -107,7 +157,6 @@ async def create_valet_request(
         cust.customer_name = customer_name
 
     # Lookup or create vehicle
-    reg_norm = registration_number.strip().upper()
     veh = (
         await db.execute(
             select(Vehicle).where(Vehicle.customer_id == cust.customer_id, Vehicle.registration_number == reg_norm)
@@ -128,19 +177,12 @@ async def create_valet_request(
     elif vehicle_color and not veh.vehicle_color:
         veh.vehicle_color = vehicle_color.strip()
 
-    # Prevent duplicate active session for the same vehicle
-    active_stmt = select(ValetSession).where(
-        ValetSession.vehicle_id == veh.vehicle_id,
-        ValetSession.session_status.notin_([SessionStatus.COMPLETED, SessionStatus.CANCELLED]),
-    )
-    if (await db.execute(active_stmt)).scalar_one_or_none() is not None:
-        raise ConflictError("ACTIVE_SESSION_EXISTS", f"Vehicle {reg_norm} already has an active valet session")
-
     ticket_code = _generate_ticket_code()
-    customer_token = secrets.token_urlsafe(24)
     session = ValetSession(
         ticket_code=ticket_code,
-        customer_token=customer_token,
+        customer_token=ticket_digest(customer_token),
+        request_key=request_key,
+        request_fingerprint=fingerprint,
         request_channel=channel,
         customer_id=cust.customer_id,
         vehicle_id=veh.vehicle_id,
@@ -162,7 +204,6 @@ async def create_valet_request(
             "ticket_code": ticket_code,
             "customer_id": cust.customer_id,
             "vehicle_id": veh.vehicle_id,
-            "registration_number": reg_norm,
             "vehicle_size": vehicle_size.value,
             "channel": channel,
         },
@@ -197,16 +238,15 @@ async def create_valet_request(
         db,
         session_id=session.session_id,
         template_name="TICKET_CREATED",
-        payload={"ticket_code": ticket_code, "vehicle": vehicle_model, "registration": reg_norm},
-        customer_token=session.customer_token,
+        payload={"ticket_code": ticket_code},
     )
 
-    await db.commit()
+    await commit_with_realtime(db)
     await db.refresh(session)
     await _broadcast_session_update(session)
     if assigned_valet_info:
         await broadcast_realtime(f"valet:{assigned_valet_info['valet_id']}", "assignment.new", {"session_id": session.session_id, "type": "COLLECTION"})
-    return session, assigned_valet_info
+    return session, assigned_valet_info, customer_token
 
 
 async def collect_and_inspect_vehicle(
@@ -222,15 +262,19 @@ async def collect_and_inspect_vehicle(
     vehicle_model: str | None = None,
     vehicle_size: VehicleSize | None = None,
 ) -> tuple[ValetSession, dict]:
-    session = (await db.execute(select(ValetSession).where(ValetSession.session_id == session_id))).scalar_one_or_none()
-    if session is None:
-        raise NotFoundError("SESSION_NOT_FOUND", "Valet session not found")
+    session = await locked_session(db, session_id)
     if session.business_id != valet.business_id:
-        raise ConflictError("BUSINESS_MISMATCH", "Valet does not belong to session business")
+        raise ForbiddenError("ASSIGNMENT_REQUIRED", "This action requires a valet from the session's business")
+    await db.refresh(valet, with_for_update=True)
     if session.session_status not in (SessionStatus.REQUESTED, SessionStatus.COLLECTION_ASSIGNED):
         raise ConflictError("INVALID_STATE", f"Cannot collect vehicle in state {session.session_status.value}")
 
     veh = (await db.execute(select(Vehicle).where(Vehicle.vehicle_id == session.vehicle_id))).scalar_one()
+    customer = await db.get(Customer, session.customer_id)
+    if customer.business_id != session.business_id and (
+        (vehicle_model and vehicle_model != veh.vehicle_model) or (vehicle_size and vehicle_size != veh.vehicle_size)
+    ):
+        raise ConflictError("LEGACY_CONTACT_READ_ONLY", "Legacy shared vehicle details cannot be edited")
     if vehicle_model:
         veh.vehicle_model = vehicle_model
     if vehicle_size:
@@ -250,7 +294,12 @@ async def collect_and_inspect_vehicle(
             )
         )
     ).scalar_one_or_none()
+    if va is not None and va.valet_id != valet.valet_id:
+        raise ForbiddenError("ASSIGNMENT_REQUIRED", "Only the assigned valet can collect this vehicle")
     if va is None:
+        ensure_capacity(valet, get_settings().VALET_MAX_ACTIVE_ASSIGNMENTS)
+        if valet.availability_status in (ValetAvailability.OFF_DUTY, ValetAvailability.ON_BREAK):
+            raise ForbiddenError("VALET_UNAVAILABLE", "Valet must be on duty to claim work")
         va = ValetAssignment(
             session_id=session_id,
             valet_id=valet.valet_id,
@@ -265,7 +314,6 @@ async def collect_and_inspect_vehicle(
         valet.gps_tracking_active = True
         db.add(va)
     else:
-        va.valet_id = valet.valet_id
         va.status = ValetAssignmentStatus.IN_PROGRESS
         va.started_at = va.started_at or now
 
@@ -332,7 +380,7 @@ async def collect_and_inspect_vehicle(
         "slot_number": space.slot_number,
         "distance_meters": link.distance_meters,
     }
-    await db.commit()
+    await commit_with_realtime(db)
     await db.refresh(session)
     await _broadcast_session_update(session)
     return session, parking_location
@@ -344,11 +392,13 @@ async def confirm_parked(
     session_id: str,
     valet: ValetStaff,
 ) -> tuple[ValetSession, dict]:
-    session = (await db.execute(select(ValetSession).where(ValetSession.session_id == session_id))).scalar_one_or_none()
-    if session is None:
-        raise NotFoundError("SESSION_NOT_FOUND", "Valet session not found")
+    session = await locked_session(db, session_id)
+    if session.business_id != valet.business_id:
+        raise ForbiddenError("ASSIGNMENT_REQUIRED", "This action requires a valet from the session's business")
     if session.session_status != SessionStatus.PARKING_ASSIGNED:
         raise ConflictError("INVALID_STATE", f"Cannot confirm parking in state {session.session_status.value}")
+    await require_assignment(db, session_id, valet.valet_id, ValetAssignmentType.COLLECTION)
+    await db.refresh(valet, with_for_update=True)
 
     p_assign = (
         await db.execute(
@@ -404,7 +454,6 @@ async def confirm_parked(
         session_id=session_id,
         template_name="PARKED_LOCATION",
         payload={"ticket_code": session.ticket_code, **loc},
-        customer_token=session.customer_token,
     )
     await record_domain_event(
         db,
@@ -419,7 +468,7 @@ async def confirm_parked(
         audit_action="VEHICLE_PARKED",
     )
 
-    await db.commit()
+    await commit_with_realtime(db)
     await db.refresh(session)
     await _broadcast_session_update(session)
     return session, loc
@@ -431,14 +480,14 @@ async def request_retrieval(
     session_id: str,
     triggered_by: str = "QR_WEB",
     actor_id: str = "customer",
+    locked: ValetSession | None = None,
+    reason: str | None = None,
 ) -> tuple[ValetSession, dict | None]:
     """
     Customer (anytime after PARKED) or Admin (offline fallback) requests retrieval.
     Unrestricted by timers; cancels all pending reminders atomically.
     """
-    session = (await db.execute(select(ValetSession).where(ValetSession.session_id == session_id))).scalar_one_or_none()
-    if session is None:
-        raise NotFoundError("SESSION_NOT_FOUND", "Valet session not found")
+    session = locked if locked is not None else await locked_session(db, session_id)
     if session.session_status != SessionStatus.PARKED:
         raise ConflictError(
             "RETRIEVAL_NOT_ALLOWED",
@@ -458,7 +507,9 @@ async def request_retrieval(
             )
         )
     ).scalar_one_or_none()
-    fac_id = p_assign.facility_id if p_assign else None
+    if p_assign is None:
+        raise ConflictError("NO_OCCUPIED_SPACE", "Retrieval requires an occupied parking assignment")
+    fac_id = p_assign.facility_id
 
     await record_domain_event(
         db,
@@ -467,7 +518,7 @@ async def request_retrieval(
         event_type="retrieval.requested",
         business_id=session.business_id,
         session_id=session_id,
-        payload={"triggered_by": triggered_by, "reminders_cancelled_count": cancelled_cnt},
+        payload={"triggered_by": triggered_by, "reminders_cancelled_count": cancelled_cnt, "reason": reason},
         actor_type="ADMIN" if "ADMIN" in triggered_by else "CUSTOMER",
         actor_id=actor_id,
         audit_action="RETRIEVAL_REQUESTED",
@@ -477,7 +528,6 @@ async def request_retrieval(
         session_id=session_id,
         template_name="RETRIEVAL_RECEIVED",
         payload={"ticket_code": session.ticket_code},
-        customer_token=session.customer_token,
     )
 
     valet_info = None
@@ -512,10 +562,9 @@ async def request_retrieval(
             session_id=session_id,
             template_name="RETRIEVAL_VALET_ASSIGNED",
             payload={"ticket_code": session.ticket_code, "valet_name": valet.employee_name, "eta_minutes": max(1, round(eta_sec / 60))},
-            customer_token=session.customer_token,
         )
 
-    await db.commit()
+    await commit_with_realtime(db)
     await db.refresh(session)
     await _broadcast_session_update(session)
     if valet_info:
@@ -529,12 +578,16 @@ async def advance_retrieval_progress(
     session_id: str,
     valet: ValetStaff | None,
     stage: str,
+    actor_id: str,
 ) -> tuple[ValetSession, str | None]:
-    session = (await db.execute(select(ValetSession).where(ValetSession.session_id == session_id))).scalar_one_or_none()
-    if session is None:
-        raise NotFoundError("SESSION_NOT_FOUND", "Valet session not found")
+    session = await locked_session(db, session_id)
 
     now = datetime.now(timezone.utc)
+    assignment = await active_assignment(db, session_id, ValetAssignmentType.RETRIEVAL)
+    if assignment is None:
+        raise ConflictError("ASSIGNMENT_REQUIRED", "Assign a retrieval valet before advancing")
+    if valet is not None and assignment.valet_id != valet.valet_id:
+        raise ForbiddenError("ASSIGNMENT_REQUIRED", "Only the assigned retrieval valet can advance this task")
     issued_otp: str | None = None
     actor_valet_id = valet.valet_id if valet else "admin-desk"
 
@@ -543,6 +596,8 @@ async def advance_retrieval_progress(
             raise ConflictError("INVALID_STATE", f"Cannot start retrieval from {session.session_status.value}")
         session.session_status = SessionStatus.RETRIEVING
         session.retrieval_start_timestamp = now
+        assignment.status = ValetAssignmentStatus.IN_PROGRESS
+        assignment.started_at = now
         if valet is not None:
             valet.gps_tracking_active = True
         await record_domain_event(
@@ -554,19 +609,25 @@ async def advance_retrieval_progress(
             session_id=session_id,
             payload={"valet_id": actor_valet_id},
         )
-        await dispatch_customer_notification(db, session_id=session_id, template_name="VEHICLE_RETRIEVING", payload={"ticket_code": session.ticket_code}, customer_token=session.customer_token)
+        await dispatch_customer_notification(db, session_id=session_id, template_name="VEHICLE_RETRIEVING", payload={"ticket_code": session.ticket_code})
 
     elif stage == "ON_THE_WAY":
         if session.session_status != SessionStatus.RETRIEVING:
             raise ConflictError("INVALID_STATE", "Session must be RETRIEVING before ON_THE_WAY")
-        await dispatch_customer_notification(db, session_id=session_id, template_name="VEHICLE_ON_THE_WAY", payload={"ticket_code": session.ticket_code}, customer_token=session.customer_token)
+        already_sent = await db.scalar(select(NotificationLog.notification_id).where(
+            NotificationLog.session_id == session_id, NotificationLog.template_name == "VEHICLE_ON_THE_WAY"
+        ).limit(1))
+        if already_sent:
+            raise ConflictError("STAGE_ALREADY_RECORDED", "Vehicle transit is already recorded")
+        await dispatch_customer_notification(db, session_id=session_id, template_name="VEHICLE_ON_THE_WAY", payload={"ticket_code": session.ticket_code})
 
     elif stage == "READY_FOR_PICKUP":
-        if session.session_status not in (SessionStatus.RETRIEVING, SessionStatus.RETRIEVAL_ASSIGNED, SessionStatus.RETRIEVAL_REQUESTED):
+        if session.session_status != SessionStatus.RETRIEVING:
             raise ConflictError("INVALID_STATE", f"Cannot mark READY_FOR_PICKUP from {session.session_status.value}")
         session.session_status = SessionStatus.READY_FOR_PICKUP
         session.vehicle_ready_timestamp = now
         issued_otp = issue_handover_otp(session)
+        audit(db, "OTP_ISSUED", actor_type="STAFF", actor_id=actor_id, business_id=session.business_id, session_id=session_id)
 
         ret_req_ts = _ensure_tz(session.retrieval_request_timestamp)
         if ret_req_ts:
@@ -585,13 +646,12 @@ async def advance_retrieval_progress(
             db,
             session_id=session_id,
             template_name="HANDOVER_OTP",
-            payload={"ticket_code": session.ticket_code, "otp": issued_otp},
-            customer_token=session.customer_token,
+            payload={"ticket_code": session.ticket_code},
         )
     else:
         raise BadRequestError("INVALID_STAGE", f"Unsupported retrieval stage {stage}")
 
-    await db.commit()
+    await commit_with_realtime(db)
     await db.refresh(session)
     await _broadcast_session_update(session, {"stage": stage})
     return session, issued_otp
@@ -604,16 +664,17 @@ async def complete_handover(
     actor_type: str,
     actor_id: str,
     otp_input: str | None = None,
+    valet_id: str | None = None,
     admin_pin: str | None = None,
     override_reason: str | None = None,
 ) -> ValetSession:
-    session = (await db.execute(select(ValetSession).where(ValetSession.session_id == session_id))).scalar_one_or_none()
-    if session is None:
-        raise NotFoundError("SESSION_NOT_FOUND", "Valet session not found")
+    session = await locked_session(db, session_id)
     if session.session_status == SessionStatus.COMPLETED:
         raise ConflictError("ALREADY_COMPLETED", "Handover has already been completed for this session")
 
     if admin_pin is not None:
+        if actor_type != "ADMIN" or not override_reason or len(override_reason.strip()) < 5:
+            raise ForbiddenError("OVERRIDE_REQUIRED", "A scoped administrator and documented reason are required")
         if session.session_status not in (
             SessionStatus.PARKED,
             SessionStatus.RETRIEVAL_REQUESTED,
@@ -623,16 +684,28 @@ async def complete_handover(
         ):
             raise ConflictError("INVALID_STATE", f"Cannot override handover in state {session.session_status.value}")
         biz = (await db.execute(select(Business).where(Business.business_id == session.business_id))).scalar_one()
-        verify_admin_override_pin(biz, admin_pin)
+        await enforce_admin_pin_budget(session.business_id)
+        try:
+            verify_admin_override_pin(biz, admin_pin)
+        except (BadRequestError, ForbiddenError):
+            audit(db, "ADMIN_OVERRIDE_DECLINED", actor_type="ADMIN", actor_id=actor_id,
+                  business_id=session.business_id, session_id=session_id)
+            await db.commit()
+            raise
     else:
+        if valet_id is None:
+            raise ForbiddenError("ASSIGNMENT_REQUIRED", "Staff must complete physical handover")
+        await require_assignment(db, session_id, valet_id, ValetAssignmentType.RETRIEVAL)
         if session.session_status != SessionStatus.READY_FOR_PICKUP:
             raise ConflictError("INVALID_STATE", "Vehicle must be READY_FOR_PICKUP before OTP handover")
         if not otp_input:
             raise BadRequestError("OTP_REQUIRED", "Customer OTP is required")
         try:
             verify_session_otp(session, otp_input)
-        except Exception:
-            await db.commit()  # Persist incremented otp_attempts!
+        except (BadRequestError, ConflictError):
+            audit(db, "OTP_VERIFICATION_FAILED", actor_type=actor_type, actor_id=actor_id,
+                  business_id=session.business_id, session_id=session_id, attempts=session.otp_attempts)
+            await db.commit()
             raise
 
     now = datetime.now(timezone.utc)
@@ -646,6 +719,8 @@ async def complete_handover(
         )
     ).scalar_one_or_none()
     released_space_id = None
+    if p_assign is None or p_assign.status != ParkingAssignmentStatus.OCCUPIED:
+        raise ConflictError("NO_OCCUPIED_SPACE", "Handover requires an occupied parking assignment")
     if p_assign:
         p_assign.status = ParkingAssignmentStatus.RELEASED
         p_assign.released_at = now
@@ -671,6 +746,8 @@ async def complete_handover(
 
     await cancel_pending_reminders(db, session_id=session_id, reason="HANDOVER_COMPLETED")
 
+    session.otp_hash = None
+    session.otp_expires_at = None
     session.handover_timestamp = now
     session.session_status = SessionStatus.COMPLETED
     park_ts = _ensure_tz(session.parking_timestamp)
@@ -704,7 +781,7 @@ async def complete_handover(
             "space_id": released_space_id,
             "total_parking_duration_sec": session.total_parking_duration_sec,
             "override_used": admin_pin is not None,
-            "override_reason": override_reason,
+            "override_reason": override_reason.replace(admin_pin, "[redacted]") if override_reason and admin_pin else None,
         },
         actor_type=actor_type,
         actor_id=actor_id,
@@ -715,10 +792,9 @@ async def complete_handover(
         session_id=session_id,
         template_name="REVIEW_REQUEST",
         payload={"ticket_code": session.ticket_code, "tip_enabled": True},
-        customer_token=session.customer_token,
     )
 
-    await db.commit()
+    await commit_with_realtime(db)
     await db.refresh(session)
     await _broadcast_session_update(session)
     return session
@@ -732,17 +808,9 @@ async def override_parking_slot(
     actor_id: str,
     reason: str,
 ) -> dict:
-    session = (await db.execute(select(ValetSession).where(ValetSession.session_id == session_id))).scalar_one_or_none()
-    if session is None:
-        raise NotFoundError("SESSION_NOT_FOUND", "Valet session not found")
+    session = await locked_session(db, session_id)
     if session.session_status not in (SessionStatus.PARKING_ASSIGNED, SessionStatus.PARKED):
         raise ConflictError("INVALID_STATE", "Slot override only permitted during PARKING_ASSIGNED or PARKED")
-
-    new_space = (await db.execute(select(ParkingSpace).where(ParkingSpace.space_id == new_space_id))).scalar_one_or_none()
-    if new_space is None:
-        raise NotFoundError("SPACE_NOT_FOUND", "Target parking space not found")
-    if new_space.occupancy_status != SpaceOccupancy.AVAILABLE:
-        raise ConflictError("SPACE_UNAVAILABLE", "Target space is already occupied or reserved")
 
     old_assign = (
         await db.execute(
@@ -753,10 +821,27 @@ async def override_parking_slot(
         )
     ).scalar_one()
 
-    old_space = (await db.execute(select(ParkingSpace).where(ParkingSpace.space_id == old_assign.space_id))).scalar_one()
+    spaces = {space.space_id: space for space in (await db.scalars(
+        select(ParkingSpace).where(ParkingSpace.space_id.in_([new_space_id, old_assign.space_id]))
+        .order_by(ParkingSpace.space_id).with_for_update().execution_options(populate_existing=True)
+    )).all()}
+    new_space = spaces.get(new_space_id)
+    if new_space is None or not new_space.is_active:
+        raise NotFoundError("SPACE_NOT_FOUND", "Target parking space not found")
+    facility = await db.get(ParkingFacility, new_space.facility_id)
+    if not await facility_linked(db, facility.facility_id, session.business_id) or facility.facility_status.value != "ACTIVE":
+        raise ForbiddenError("FACILITY_FORBIDDEN", "The venue cannot use this facility")
+    vehicle = await db.get(Vehicle, session.vehicle_id)
+    sizes = list(VehicleSize)
+    if sizes.index(new_space.vehicle_size_compatibility) < sizes.index(vehicle.vehicle_size):
+        raise ConflictError("INCOMPATIBLE_SPACE", "Target space does not fit the vehicle")
+    if new_space.occupancy_status != SpaceOccupancy.AVAILABLE:
+        raise ConflictError("SPACE_UNAVAILABLE", "Target space is already occupied or reserved")
+    old_space = spaces[old_assign.space_id]
     old_space.occupancy_status = SpaceOccupancy.AVAILABLE
     old_assign.status = ParkingAssignmentStatus.CANCELLED
     old_assign.released_at = datetime.now(timezone.utc)
+    await db.flush()
 
     new_status = (
         ParkingAssignmentStatus.OCCUPIED
@@ -787,7 +872,7 @@ async def override_parking_slot(
         actor_id=actor_id,
         audit_action="SLOT_OVERRIDDEN",
     )
-    await db.commit()
+    await commit_with_realtime(db)
     await db.refresh(session)
     await _broadcast_session_update(session)
     return {"facility_id": new_space.facility_id, "space_id": new_space.space_id, "zone": new_space.zone, "row": new_space.row_label, "slot_number": new_space.slot_number}
@@ -806,13 +891,15 @@ async def admin_update_session_details(
     customer_name: str | None = None,
     customer_phone: str | None = None,
 ) -> ValetSession:
-    session = (await db.execute(select(ValetSession).where(ValetSession.session_id == session_id))).scalar_one_or_none()
-    if session is None:
-        raise NotFoundError("SESSION_NOT_FOUND", "Valet session not found")
+    session = await locked_session(db, session_id)
 
     veh = (await db.execute(select(Vehicle).where(Vehicle.vehicle_id == session.vehicle_id))).scalar_one()
     cust = (await db.execute(select(Customer).where(Customer.customer_id == session.customer_id))).scalar_one()
 
+    if session.session_status in (SessionStatus.COMPLETED, SessionStatus.CANCELLED):
+        raise ConflictError("INVALID_STATE", "Terminal sessions cannot be edited")
+    if cust.business_id != session.business_id:
+        raise ConflictError("LEGACY_CONTACT_READ_ONLY", "Legacy shared customer records cannot be edited")
     changes: dict[str, object] = {}
     if registration_number is not None:
         veh.registration_number = registration_number.strip().upper()
@@ -843,12 +930,12 @@ async def admin_update_session_details(
         event_type="session.updated",
         business_id=session.business_id,
         session_id=session_id,
-        payload=changes,
+        payload={"changed_fields": list(changes)},
         actor_type="ADMIN",
         actor_id=actor_id,
         audit_action="SESSION_UPDATED_BY_ADMIN",
     )
-    await db.commit()
+    await commit_with_realtime(db)
     await db.refresh(session)
     await _broadcast_session_update(session)
     return session
@@ -861,11 +948,9 @@ async def cancel_valet_session(
     actor_id: str,
     reason: str,
 ) -> ValetSession:
-    session = (await db.execute(select(ValetSession).where(ValetSession.session_id == session_id))).scalar_one_or_none()
-    if session is None:
-        raise NotFoundError("SESSION_NOT_FOUND", "Valet session not found")
-    if session.session_status in (SessionStatus.COMPLETED, SessionStatus.CANCELLED):
-        raise ConflictError("INVALID_STATE", f"Cannot cancel session in state {session.session_status.value}")
+    session = await locked_session(db, session_id)
+    if session.session_status not in (SessionStatus.REQUESTED, SessionStatus.COLLECTION_ASSIGNED):
+        raise ConflictError("INVALID_STATE", "Cancellation is only available before the vehicle is collected")
 
     now = datetime.now(timezone.utc)
 
@@ -899,8 +984,11 @@ async def cancel_valet_session(
         valet = (await db.execute(select(ValetStaff).where(ValetStaff.valet_id == va.valet_id))).scalar_one_or_none()
         await _release_valet_if_idle(valet)
 
-    await cancel_pending_reminders(db, session_id=session_id, reason=f"ADMIN_CANCELLED:{reason}")
+    await cancel_pending_reminders(db, session_id=session_id, reason="ADMIN_CANCELLED")
     session.session_status = SessionStatus.CANCELLED
+    session.customer_token = None
+    session.otp_hash = None
+    session.otp_expires_at = None
 
     await record_domain_event(
         db,
@@ -914,7 +1002,7 @@ async def cancel_valet_session(
         actor_id=actor_id,
         audit_action="SESSION_CANCELLED",
     )
-    await db.commit()
+    await commit_with_realtime(db)
     await db.refresh(session)
     await _broadcast_session_update(session)
     return session

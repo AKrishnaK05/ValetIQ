@@ -38,6 +38,7 @@ class InMemoryRedis:
 
     def __init__(self) -> None:
         self._windows: dict[str, tuple[int, float]] = {}
+        self._credentials: dict[str, tuple[str, float]] = {}
         self._subscribers: dict[str, set[asyncio.Queue[str]]] = defaultdict(set)
 
     async def increment_window(self, key: str, seconds: int) -> int:
@@ -66,6 +67,18 @@ class InMemoryRedis:
 
     async def ping(self) -> bool:
         return True
+
+    async def set(self, key: str, value: str, *, ex: int, nx: bool = False) -> bool:
+        now = time.monotonic()
+        self._credentials = {k: item for k, item in self._credentials.items() if item[1] > now}
+        if nx and key in self._credentials:
+            return False
+        self._credentials[key] = (value, now + ex)
+        return True
+
+    async def getdel(self, key: str) -> str | None:
+        item = self._credentials.pop(key, None)
+        return item[0] if item is not None and item[1] > time.monotonic() else None
 
 
 _redis_instance: Redis | InMemoryRedis | None = None

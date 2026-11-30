@@ -1,5 +1,7 @@
 # Operational OLTP schema inventory
 
+The inventory below describes the frozen Phase 2 baseline. Phase 3 adds `parking_facilities.owner_business_id` and `customers.business_id` as nullable business foreign keys, indexes owners and tenants, and replaces global phone uniqueness with `uq_customer_business_phone`. It adds nullable `valet_sessions.request_key` and `request_fingerprint` with a venue-scoped unique request-key index, nullable `users.auth_revoked_at`, and non-null `retrieval_reminders.retry_count` defaulting to zero. The partial `uq_active_valet_assignment` index protects one active assignment per session and assignment type. Existing ticket storage holds a digest and pickup-code storage holds a nonce and HMAC. The frozen head extensions are in `backend/app/database/schema_0004.py`.
+
 This inventory compares the frozen operational revision `0003_operational_baseline` with the original PostgreSQL SQL bootstrap. The new PostgreSQL migration uses an ORM-compatible representation. The installed schema is checked by the migration verifier and the ORM drift command.
 
 - **Required** means SQL `NOT NULL`. `?` in a default column means no default at that layer. ORM defaults are supplied before an application insert. SQL clients supply those values themselves.

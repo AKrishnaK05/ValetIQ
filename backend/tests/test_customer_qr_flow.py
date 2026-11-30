@@ -5,6 +5,7 @@ from __future__ import annotations
 import pytest
 from sqlalchemy import select
 
+from app.core.customer_access import ticket_digest
 from app.models.operations import NotificationLog, ValetSession
 
 
@@ -82,19 +83,20 @@ async def test_qr_management_and_customer_e2e_journey(test_env):
     assert req_res.status_code == 201, req_res.text
     ticket = req_res.json()
     c_token = ticket["customer_token"]
+    customer = {"Authorization": f"Bearer {c_token}"}
     assert ticket["ticket_code"].startswith("VIQ-")
     assert ticket["request_channel"] == "QR_WEB"
     assert ticket["vehicle"]["vehicle_color"] == "Midnight Black"
     assert ticket["session_status"] in ("REQUESTED", "COLLECTION_ASSIGNED")
 
     # 5. Ticket enumeration protection: guessing ticket_code or random token fails
-    enum_res = await client.get(f"/api/customer/tickets/{ticket['ticket_code']}")
-    assert enum_res.status_code == 404
+    enum_res = await client.get("/api/customer/ticket", headers={"Authorization": f"Bearer {ticket['ticket_code']}"})
+    assert enum_res.status_code == 401
 
     # Fetch session_id from DB for valet actions & verify IN_APP notification channel
     async with SessionMaker() as db:
         sess = (
-            await db.execute(select(ValetSession).where(ValetSession.customer_token == c_token))
+            await db.execute(select(ValetSession).where(ValetSession.customer_token == ticket_digest(c_token)))
         ).scalar_one()
         session_id = sess.session_id
         notif = (
@@ -120,17 +122,17 @@ async def test_qr_management_and_customer_e2e_journey(test_env):
     )
     assert p_res.status_code == 200, p_res.text
 
-    status_res = await client.get(f"/api/customer/tickets/{c_token}/status")
+    status_res = await client.get("/api/customer/ticket/status", headers=customer)
     assert status_res.status_code == 200
     assert status_res.json()["session_status"] == "PARKED"
     assert status_res.json()["parking_location"] is not None
 
     # 7. Customer requests retrieval (and duplicate retrieval is blocked)
-    ret_res = await client.post(f"/api/customer/tickets/{c_token}/retrieve")
+    ret_res = await client.post("/api/customer/ticket/retrieve", headers=customer)
     assert ret_res.status_code == 200, ret_res.text
     assert ret_res.json()["session_status"] in ("RETRIEVAL_REQUESTED", "RETRIEVAL_ASSIGNED")
 
-    dup_ret = await client.post(f"/api/customer/tickets/{c_token}/retrieve")
+    dup_ret = await client.post("/api/customer/ticket/retrieve", headers=customer)
     assert dup_ret.status_code == 409
 
     # 8. Valet advances retrieval to READY_FOR_PICKUP
@@ -142,21 +144,26 @@ async def test_qr_management_and_customer_e2e_journey(test_env):
         )
         assert st_res.status_code == 200, st_res.text
 
-    ready_status = (await client.get(f"/api/customer/tickets/{c_token}/status")).json()
+    ready_status = (await client.get("/api/customer/ticket/status", headers=customer)).json()
     assert ready_status["session_status"] == "READY_FOR_PICKUP"
     assert ready_status["handover_verification"]["otp_required"] is True
-    otp_code = ready_status["handover_verification"]["otp_code"]
+    retired = await client.post(f"/api/customer/tickets/{c_token}/verify-otp", headers=customer, json={"otp": "000000"})
+    assert retired.status_code == 403
+    assert "otp_code" not in ready_status["handover_verification"]
+    otp_code = (await client.get("/api/customer/ticket/handover-code", headers=customer)).json()["otp"]
     assert otp_code and len(otp_code) == 6
 
     # 9. Wrong OTP fails and decrements remaining attempts; right OTP completes handover
     bad_otp = await client.post(
-        f"/api/customer/tickets/{c_token}/verify-otp",
+        f"/api/v1/sessions/{session_id}/verify-handover",
+        headers=valet_hdr,
         json={"otp": "000000" if otp_code != "000000" else "999999"},
     )
     assert bad_otp.status_code == 400
 
     ok_otp = await client.post(
-        f"/api/customer/tickets/{c_token}/verify-otp",
+        f"/api/v1/sessions/{session_id}/verify-handover",
+        headers=valet_hdr,
         json={"otp": otp_code},
     )
     assert ok_otp.status_code == 200, ok_otp.text
@@ -164,7 +171,8 @@ async def test_qr_management_and_customer_e2e_journey(test_env):
 
     # 10. Customer submits review (and duplicate review is blocked)
     rev_res = await client.post(
-        f"/api/customer/tickets/{c_token}/review",
+        "/api/customer/ticket/review",
+        headers=customer,
         json={
             "overall_rating": 5,
             "waiting_time_rating": 5,
@@ -177,7 +185,8 @@ async def test_qr_management_and_customer_e2e_journey(test_env):
     assert rev_res.status_code == 201, rev_res.text
 
     dup_rev = await client.post(
-        f"/api/customer/tickets/{c_token}/review",
+        "/api/customer/ticket/review",
+        headers=customer,
         json={
             "overall_rating": 4,
             "waiting_time_rating": 4,

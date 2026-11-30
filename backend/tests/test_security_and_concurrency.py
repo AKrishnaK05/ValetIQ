@@ -3,6 +3,8 @@
 from __future__ import annotations
 
 import asyncio
+from io import BytesIO
+from PIL import Image
 import pytest
 from .conftest import login_as
 
@@ -11,6 +13,7 @@ from .conftest import login_as
 async def test_security_upload_validation_and_token_tampering(test_env):
     client = test_env["client"]
     biz_a = test_env["biz_a_id"]
+    admin = {"Authorization": f"Bearer {await login_as(client, 'admina@valetiq.com', 'Admin@123')}"}
 
     # 1. Unauthenticated access rejected
     unauth = await client.get("/api/v1/sessions")
@@ -23,6 +26,7 @@ async def test_security_upload_validation_and_token_tampering(test_env):
     # 3. Create session -> test invalid MIME photo upload blocked (400) & valid PNG allowed (200)
     s = await client.post(
         "/api/v1/sessions",
+        headers=admin,
         json={
             "business_id": biz_a,
             "customer_phone": "+919555000001",
@@ -44,9 +48,11 @@ async def test_security_upload_validation_and_token_tampering(test_env):
     )
     assert bad_file.status_code == 400
 
+    image = BytesIO()
+    Image.new("RGB", (2, 2)).save(image, format="PNG")
     good_file = await client.post(
         f"/api/v1/sessions/{s_id}/photos",
-        files={"file": ("front.png", b"\x89PNG\r\n\x1a\n", "image/png")},
+        files={"file": ("front.png", image.getvalue(), "image/png")},
         headers=h_v,
     )
     assert good_file.status_code == 200
@@ -70,13 +76,16 @@ async def test_concurrent_slot_allocation_zero_double_booking(test_env):
     """
     client = test_env["client"]
     biz_a = test_env["biz_a_id"]
+    admin = {"Authorization": f"Bearer {await login_as(client, 'admina@valetiq.com', 'Admin@123')}"}
     valet_token = await login_as(client, "valet1@valetiq.com", "Valet@123")
     h_v = {"Authorization": f"Bearer {valet_token}"}
 
-    session_ids = []
+    other = {"Authorization": f"Bearer {await login_as(client, 'valet2@valetiq.com', 'Valet@123')}"}
+    sessions = []
     for i in range(8):
         resp = await client.post(
             "/api/v1/sessions",
+            headers=admin,
             json={
                 "business_id": biz_a,
                 "customer_phone": f"+91944400000{i}",
@@ -86,13 +95,16 @@ async def test_concurrent_slot_allocation_zero_double_booking(test_env):
             },
         )
         assert resp.status_code == 201
-        session_ids.append(resp.json()["session_id"])
+        data = resp.json()
+        assigned = data["assigned_valet"]
+        chosen = other if assigned and assigned["valet_id"] == test_env["v2_id"] else h_v
+        sessions.append((data["session_id"], chosen))
 
     # Fire 8 concurrent collection+allocation calls
     results = await asyncio.gather(
         *[
-            client.post(f"/api/v1/sessions/{sid}/collect", json={"fuel_level_pct": 60}, headers=h_v)
-            for sid in session_ids
+            client.post(f"/api/v1/sessions/{sid}/collect", json={"fuel_level_pct": 60}, headers=headers)
+            for sid, headers in sessions
         ]
     )
 

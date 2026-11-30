@@ -3,11 +3,12 @@
 from __future__ import annotations
 
 import asyncio
-from contextlib import asynccontextmanager, suppress
+from contextlib import asynccontextmanager
 import logging
 from pathlib import Path
 import sys
 from fastapi import Depends, FastAPI, status
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -22,26 +23,14 @@ if str(REPO_ROOT) not in sys.path:
 
 from app.api.v1.customer import router as customer_router
 from app.api.v1.router import api_router
+from app.api.v1.sessions import media_legacy_router
 from app.api.ws import ws_router
 from app.core.config import get_settings
 from app.core.middleware import ProductionHardeningMiddleware, metrics
 from app.core.redis_client import RedisError, close_redis, get_redis
-from app.database.session import AsyncSessionLocal, engine, get_db
-from app.services.notification_service import process_due_reminders
+from app.database.session import engine, get_db
 
 logger = logging.getLogger("valetiq.http.dependencies")
-
-
-async def _reminder_worker_loop(interval_sec: int) -> None:
-    while True:
-        try:
-            async with AsyncSessionLocal() as db:
-                await process_due_reminders(db)
-        except asyncio.CancelledError:
-            raise
-        except Exception as error:
-            logger.warning("Reminder worker iteration failed (%s)", type(error).__name__)
-        await asyncio.sleep(interval_sec)
 
 
 @asynccontextmanager
@@ -50,17 +39,9 @@ async def lifespan(_: FastAPI):
     settings.validate_deployment()
     settings.ensure_media_dir()
 
-    worker_task = None
-    if settings.ENABLE_BACKGROUND_WORKERS:
-        worker_task = asyncio.create_task(_reminder_worker_loop(settings.REMINDER_POLL_INTERVAL_SEC))
-
     try:
         yield
     finally:
-        if worker_task is not None:
-            worker_task.cancel()
-            with suppress(asyncio.CancelledError):
-                await worker_task
         await close_redis()
         await engine.dispose()
 
@@ -94,6 +75,11 @@ def create_app() -> FastAPI:
 
     app.add_middleware(ProductionHardeningMiddleware)
 
+    @app.exception_handler(RequestValidationError)
+    async def validation_error(_, error: RequestValidationError):
+        details = [{"loc": item["loc"], "msg": item["msg"], "type": item["type"]} for item in error.errors()]
+        return JSONResponse(status_code=422, content={"detail": details})
+
     # In dev mode: allow any LAN device (phone scanning QR) to call /api
     cors_origins = settings.CORS_ORIGINS
     if settings.APP_ENV.lower() != "production":
@@ -104,11 +90,10 @@ def create_app() -> FastAPI:
         allow_origins=cors_origins,
         allow_credentials=cors_origins != ["*"],
         allow_methods=["GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"],
-        allow_headers=["Authorization", "Content-Type", "X-Request-ID"],
+        allow_headers=["Authorization", "Content-Type", "X-Request-ID", "Idempotency-Key"],
     )
 
-    media_dir = settings.ensure_media_dir()
-    app.mount("/uploads", StaticFiles(directory=str(media_dir)), name="uploads")
+    app.include_router(media_legacy_router)
 
     app.include_router(api_router, prefix=settings.API_V1_PREFIX)
     app.include_router(customer_router, prefix="/api")

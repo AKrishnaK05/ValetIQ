@@ -23,6 +23,7 @@ async def test_early_retrieval_otp_lockout_admin_override_review_and_tip(test_en
     # 1. Create -> Collect -> Park
     s_resp = await client.post(
         "/api/v1/sessions",
+        headers=h_admin,
         json={
             "business_id": biz_a,
             "customer_phone": "+919777000001",
@@ -32,6 +33,7 @@ async def test_early_retrieval_otp_lockout_admin_override_review_and_tip(test_en
         },
     )
     s_id = s_resp.json()["session_id"]
+    guest = {"Authorization": f"Bearer {s_resp.json()['customer_token']}"}
 
     await client.post(f"/api/v1/sessions/{s_id}/collect", json={"fuel_level_pct": 65}, headers=h_v1)
     await client.post(f"/api/v1/sessions/{s_id}/confirm-parked", json={}, headers=h_v1)
@@ -59,12 +61,17 @@ async def test_early_retrieval_otp_lockout_admin_override_review_and_tip(test_en
     valet2_token = await login_as(client, "valet2@valetiq.com", "Valet@123")
     ret_h = h_v1 if assigned_vid == test_env["v1_id"] else {"Authorization": f"Bearer {valet2_token}"}
 
-    await client.post(f"/api/v1/sessions/{s_id}/retrieval-progress", json={"stage": "READY_FOR_PICKUP"}, headers=ret_h)
+    started = await client.post(f"/api/v1/sessions/{s_id}/retrieval-progress", json={"stage": "RETRIEVING"}, headers=ret_h)
+    assert started.status_code == 200
+    ready = await client.post(f"/api/v1/sessions/{s_id}/retrieval-progress", json={"stage": "READY_FOR_PICKUP"}, headers=ret_h)
+    assert ready.status_code == 200
+    otp = (await client.get("/api/customer/ticket/handover-code", headers=guest)).json()["otp"]
+    wrong = "000000" if otp != "000000" else "999999"
 
     for _ in range(5):
         bad_otp = await client.post(
             f"/api/v1/sessions/{s_id}/verify-handover",
-            json={"otp": "000000"},
+            json={"otp": wrong},
             headers=ret_h,
         )
         assert bad_otp.status_code == 400
@@ -72,7 +79,7 @@ async def test_early_retrieval_otp_lockout_admin_override_review_and_tip(test_en
     # 6th attempt -> locked (409)
     locked = await client.post(
         f"/api/v1/sessions/{s_id}/verify-handover",
-        json={"otp": "000000"},
+        json={"otp": wrong},
         headers=ret_h,
     )
     assert locked.status_code == 409
@@ -105,6 +112,7 @@ async def test_early_retrieval_otp_lockout_admin_override_review_and_tip(test_en
     # 4. Submit Review (prevent duplicates) + Optional Online Valet Tip
     rev = await client.post(
         f"/api/v1/sessions/{s_id}/review",
+        headers=guest,
         json={
             "overall_rating": 5,
             "waiting_time_rating": 5,
@@ -118,6 +126,7 @@ async def test_early_retrieval_otp_lockout_admin_override_review_and_tip(test_en
 
     dup_rev = await client.post(
         f"/api/v1/sessions/{s_id}/review",
+        headers=guest,
         json={
             "overall_rating": 4,
             "waiting_time_rating": 4,
@@ -130,6 +139,7 @@ async def test_early_retrieval_otp_lockout_admin_override_review_and_tip(test_en
 
     tip = await client.post(
         f"/api/v1/sessions/{s_id}/tip",
+        headers=guest,
         json={"amount": 100.0, "payment_method": "UPI"},
     )
     assert tip.status_code == 201

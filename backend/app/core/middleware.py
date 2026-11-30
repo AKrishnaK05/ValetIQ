@@ -4,11 +4,13 @@ from __future__ import annotations
 
 import json
 import logging
+import re
 import time
 import uuid
 from fastapi import Request
 from fastapi.responses import JSONResponse
 from starlette.middleware.base import BaseHTTPMiddleware
+from app.core.security_audit import request_id
 
 logger = logging.getLogger("valetiq.http")
 if not logger.handlers:
@@ -59,8 +61,10 @@ def _route_path(request: Request) -> str:
 
 class ProductionHardeningMiddleware(BaseHTTPMiddleware):
     async def dispatch(self, request: Request, call_next):
-        req_id = request.headers.get("X-Request-ID") or uuid.uuid4().hex
+        supplied_id = request.headers.get("X-Request-ID", "")
+        req_id = supplied_id if re.fullmatch(r"[0-9a-fA-F]{32}", supplied_id) else uuid.uuid4().hex
         t0 = time.perf_counter()
+        context = request_id.set(req_id)
         try:
             response = await call_next(request)
         except Exception as exc:
@@ -83,6 +87,8 @@ class ProductionHardeningMiddleware(BaseHTTPMiddleware):
                 content={"detail": {"code": "INTERNAL_ERROR", "message": "Unexpected server error", "request_id": req_id}},
                 headers={"X-Request-ID": req_id},
             )
+        finally:
+            request_id.reset(context)
 
         duration_ms = round((time.perf_counter() - t0) * 1000.0, 2)
         metrics.record(response.status_code, duration_ms)
@@ -92,6 +98,8 @@ class ProductionHardeningMiddleware(BaseHTTPMiddleware):
         response.headers["X-Frame-Options"] = "DENY"
         response.headers["Referrer-Policy"] = "strict-origin-when-cross-origin"
         response.headers["Permissions-Policy"] = "geolocation=(self)"
+        if request.url.path.startswith(("/api/customer/", "/api/v1/auth/", "/api/v1/sessions", "/api/v1/ws-ticket", "/uploads/")):
+            response.headers["Cache-Control"] = "private, no-store"
 
         logger.info(
             json.dumps(
@@ -101,6 +109,8 @@ class ProductionHardeningMiddleware(BaseHTTPMiddleware):
                     "method": request.method,
                     "path": _route_path(request),
                     "status_code": response.status_code,
+                    "outcome": "denied" if response.status_code in (401, 403) else "handled",
+                    **(getattr(request.state, "security_actor", {}) if response.status_code in (401, 403) else {}),
                     "duration_ms": duration_ms,
                 }
             )

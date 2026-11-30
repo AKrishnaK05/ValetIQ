@@ -2,11 +2,12 @@
 
 from __future__ import annotations
 
-from fastapi import APIRouter, Depends, status
+from fastapi import APIRouter, Depends, Header, HTTPException, status
 from sqlalchemy import or_, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
+from app.core.customer_access import customer_ticket, locked_ticket
 from app.core.exceptions import ConflictError, NotFoundError
 from app.core.rate_limit import rate_limit
 from app.database.session import get_db
@@ -30,10 +31,10 @@ from app.models.users import Customer, ValetStaff, Vehicle
 from app.schemas.customer import (
     CustomerReviewRequest,
     CustomerValetRequest,
-    CustomerVerifyOtpRequest,
 )
 from app.services.event_bus import record_domain_event
-from app.services.lifecycle import complete_handover, create_valet_request, request_retrieval
+from app.services.lifecycle import create_valet_request, request_retrieval
+from app.services.otp_service import present_handover_otp
 
 router = APIRouter(prefix="/customer", tags=["Customer QR Web"])
 
@@ -64,15 +65,6 @@ async def _resolve_active_business_by_identifier(db: AsyncSession, identifier: s
             "This valet QR code is invalid, inactive, or has expired.",
         )
     return biz
-
-
-async def _get_session_by_token(db: AsyncSession, token: str) -> ValetSession:
-    session = (
-        await db.execute(select(ValetSession).where(ValetSession.customer_token == token))
-    ).scalar_one_or_none()
-    if session is None:
-        raise NotFoundError("TICKET_NOT_FOUND", "Valet ticket not found or session expired.")
-    return session
 
 
 async def _serialize_customer_ticket(db: AsyncSession, session: ValetSession) -> dict:
@@ -149,38 +141,11 @@ async def _serialize_customer_ticket(db: AsyncSession, session: ValetSession) ->
 
     # Check if ON_THE_WAY notification has been dispatched while RETRIEVING
     on_the_way = False
-    handover_otp = None
-    if session.session_status == SessionStatus.RETRIEVING:
-        otw_log = (
-            await db.execute(
-                select(NotificationLog).where(
-                    NotificationLog.session_id == session.session_id,
-                    NotificationLog.template_name == "VEHICLE_ON_THE_WAY",
-                )
-            )
-        ).scalars().first()
-        on_the_way = otw_log is not None
-
-    if session.session_status == SessionStatus.READY_FOR_PICKUP:
-        otp_log = (
-            await db.execute(
-                select(NotificationLog)
-                .where(
-                    NotificationLog.session_id == session.session_id,
-                    NotificationLog.template_name == "HANDOVER_OTP",
-                )
-                .order_by(NotificationLog.sent_at.desc())
-            )
-        ).scalars().first()
-        if otp_log and isinstance(otp_log.payload, dict):
-            handover_otp = otp_log.payload.get("otp")
-
     review = (
         await db.execute(select(Review).where(Review.session_id == session.session_id))
     ).scalar_one_or_none()
 
     return {
-        "customer_token": session.customer_token,
         "ticket_code": session.ticket_code,
         "session_status": session.session_status.value,
         "retrieval_on_the_way": on_the_way,
@@ -197,7 +162,7 @@ async def _serialize_customer_ticket(db: AsyncSession, session: ValetSession) ->
             "vehicle_color": veh.vehicle_color if veh else None,
             "vehicle_size": veh.vehicle_size.value if veh else "STANDARD",
         },
-        "customer_name": cust.customer_name if cust else None,
+        "customer_name": cust.customer_name if cust and cust.business_id == session.business_id else None,
         "parking_location": parking_location,
         "assigned_valet": assigned_valet,
         "estimated_retrieval_eta_sec": session.estimated_retrieval_eta_sec,
@@ -212,7 +177,6 @@ async def _serialize_customer_ticket(db: AsyncSession, session: ValetSession) ->
         },
         "handover_verification": {
             "otp_required": session.session_status == SessionStatus.READY_FOR_PICKUP,
-            "otp_code": handover_otp,
             "otp_expires_at": session.otp_expires_at,
             "otp_attempts_remaining": max(0, settings.OTP_MAX_ATTEMPTS - session.otp_attempts),
             "otp_locked": session.otp_attempts >= settings.OTP_MAX_ATTEMPTS,
@@ -247,13 +211,14 @@ async def identify_business_by_qr(
 )
 async def create_customer_valet_request(
     payload: CustomerValetRequest,
+    idempotency_key: str | None = Header(default=None, min_length=22, max_length=128),
     db: AsyncSession = Depends(get_db),
 ):
     """Create a new QR-web valet parking request and return a secure customer session token."""
     biz = await _resolve_active_business_by_identifier(db, payload.business_identifier)
     inferred_size = _infer_vehicle_size(payload.vehicle_type, payload.vehicle_size)
 
-    session, _ = await create_valet_request(
+    session, _, raw_token = await create_valet_request(
         db,
         business_id=biz.business_id,
         customer_phone=payload.customer_phone,
@@ -265,89 +230,60 @@ async def create_customer_valet_request(
         fuel_type=payload.fuel_type.strip().upper(),
         vehicle_color=payload.vehicle_color,
         channel="QR_WEB",
+        idempotency_key=idempotency_key,
     )
-    return await _serialize_customer_ticket(db, session)
+    return {**await _serialize_customer_ticket(db, session), "customer_token": raw_token}
 
 
-@router.get("/tickets/{token}")
+@router.get("/ticket")
+@router.get("/ticket/status")
 async def get_customer_ticket(
-    token: str,
+    session: ValetSession = Depends(customer_ticket),
     db: AsyncSession = Depends(get_db),
 ):
-    """Retrieve full active valet ticket details using the unguessable customer token."""
-    session = await _get_session_by_token(db, token)
-    return await _serialize_customer_ticket(db, session)
-
-
-@router.get("/tickets/{token}/status")
-async def get_customer_ticket_status(
-    token: str,
-    db: AsyncSession = Depends(get_db),
-):
-    """Lightweight polling endpoint for live ticket status."""
-    session = await _get_session_by_token(db, token)
     return await _serialize_customer_ticket(db, session)
 
 
 @router.post(
-    "/tickets/{token}/retrieve",
+    "/ticket/retrieve",
     dependencies=[Depends(rate_limit("customer_retrieve", max_requests=20, window_sec=60))],
 )
 async def request_customer_retrieval(
-    token: str,
+    ticket: ValetSession = Depends(customer_ticket),
     db: AsyncSession = Depends(get_db),
 ):
-    """Request vehicle retrieval anytime after the vehicle is parked."""
-    session = await _get_session_by_token(db, token)
-    if session.session_status in {
-        SessionStatus.RETRIEVAL_REQUESTED,
-        SessionStatus.RETRIEVAL_ASSIGNED,
-        SessionStatus.RETRIEVING,
-        SessionStatus.READY_FOR_PICKUP,
-    }:
-        raise ConflictError(
-            "RETRIEVAL_ALREADY_ACTIVE",
-            "A retrieval request is already active for this vehicle.",
-        )
-
-    updated_session, _ = await request_retrieval(
-        db,
-        session_id=session.session_id,
-        triggered_by="QR_WEB",
-        actor_id=session.customer_id,
-    )
-    return await _serialize_customer_ticket(db, updated_session)
+    session = await locked_ticket(db, ticket)
+    updated, _ = await request_retrieval(db, session_id=session.session_id, triggered_by="QR_WEB",
+                                         actor_id=session.customer_id, locked=session)
+    return await _serialize_customer_ticket(db, updated)
 
 
-@router.post(
-    "/tickets/{token}/verify-otp",
-    dependencies=[Depends(rate_limit("customer_otp_verify", max_requests=15, window_sec=60))],
-)
-async def verify_customer_handover_otp(
-    token: str,
-    payload: CustomerVerifyOtpRequest,
-    db: AsyncSession = Depends(get_db),
-):
-    """Validate handover OTP from the customer web app and complete the valet session."""
-    session = await _get_session_by_token(db, token)
-    updated_session = await complete_handover(
-        db,
-        session_id=session.session_id,
-        actor_type="CUSTOMER",
-        actor_id=session.customer_id,
-        otp_input=payload.otp,
-    )
-    return await _serialize_customer_ticket(db, updated_session)
+@router.get("/ticket/handover-code", dependencies=[Depends(rate_limit("otp_presentation", max_requests=30))])
+async def get_handover_code(session: ValetSession = Depends(customer_ticket)):
+    return {"otp": present_handover_otp(session), "expires_at": session.otp_expires_at}
 
 
-@router.post("/tickets/{token}/review", status_code=status.HTTP_201_CREATED)
+@router.get("/ticket/notifications")
+async def ticket_notifications(ticket: ValetSession = Depends(customer_ticket), db: AsyncSession = Depends(get_db)):
+    entries = (await db.scalars(select(NotificationLog).where(NotificationLog.session_id == ticket.session_id)
+                                .order_by(NotificationLog.sent_at.desc()).limit(25))).all()
+    return [{"notification_id": item.notification_id, "template": item.template_name, "sent_at": item.sent_at}
+            for item in entries]
+
+
+@router.post("/tickets/{token}/verify-otp", include_in_schema=False)
+async def retired_customer_completion():
+    raise HTTPException(403, detail={"code": "STAFF_HANDOVER_REQUIRED", "message": "Present the code to the assigned valet"})
+
+
+@router.post("/ticket/review", status_code=status.HTTP_201_CREATED)
 async def submit_customer_review(
-    token: str,
     payload: CustomerReviewRequest,
+    ticket: ValetSession = Depends(customer_ticket),
     db: AsyncSession = Depends(get_db),
 ):
     """Submit post-handover customer review and ratings."""
-    session = await _get_session_by_token(db, token)
+    session = await locked_ticket(db, ticket)
     if session.session_status != SessionStatus.COMPLETED:
         raise ConflictError(
             "SESSION_NOT_COMPLETED",

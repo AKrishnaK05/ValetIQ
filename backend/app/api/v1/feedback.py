@@ -7,8 +7,10 @@ from fastapi import APIRouter, Depends, status
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.dependencies import get_current_user
-from app.core.exceptions import ConflictError, NotFoundError
+from app.core.customer_access import customer_ticket, locked_ticket
+from app.core.dependencies import require_roles
+from app.core.resources import ADMIN_ROLES, locked_session
+from app.core.exceptions import ConflictError, ForbiddenError, NotFoundError
 from app.database.session import get_db
 from app.models.enums import SentimentLabel, SessionStatus, ValetAssignmentType
 from app.models.operations import Payment, Review, ValetAssignment, ValetSession, ValetTip
@@ -23,11 +25,12 @@ router = APIRouter(prefix="/sessions", tags=["Reviews, Tips & Payments"])
 async def submit_review(
     session_id: str,
     payload: ReviewCreateRequest,
+    ticket: ValetSession = Depends(customer_ticket),
     db: AsyncSession = Depends(get_db),
 ):
-    session = (await db.execute(select(ValetSession).where(ValetSession.session_id == session_id))).scalar_one_or_none()
-    if session is None:
-        raise NotFoundError("SESSION_NOT_FOUND", "Valet session not found")
+    if ticket.session_id != session_id:
+        raise ForbiddenError("TICKET_SCOPE", "Ticket cannot access another session")
+    session = await locked_ticket(db, ticket)
     if session.session_status != SessionStatus.COMPLETED:
         raise ConflictError("SESSION_NOT_COMPLETED", "Reviews can only be submitted after completed handover")
 
@@ -80,12 +83,13 @@ async def submit_review(
 async def submit_valet_tip(
     session_id: str,
     payload: TipCreateRequest,
+    ticket: ValetSession = Depends(customer_ticket),
     db: AsyncSession = Depends(get_db),
 ):
     """Allow customers to leave an optional online tip for the valet after handover."""
-    session = (await db.execute(select(ValetSession).where(ValetSession.session_id == session_id))).scalar_one_or_none()
-    if session is None:
-        raise NotFoundError("SESSION_NOT_FOUND", "Valet session not found")
+    if ticket.session_id != session_id:
+        raise ForbiddenError("TICKET_SCOPE", "Ticket cannot access another session")
+    session = await locked_ticket(db, ticket)
     if session.session_status != SessionStatus.COMPLETED:
         raise ConflictError("SESSION_NOT_COMPLETED", "Tips can only be submitted after completed handover")
 
@@ -98,13 +102,20 @@ async def submit_valet_tip(
         va = (
             await db.execute(
                 select(ValetAssignment)
-                .where(ValetAssignment.session_id == session_id)
+                .where(ValetAssignment.session_id == session_id, ValetAssignment.status == "COMPLETED")
                 .order_by(ValetAssignment.assignment_type.desc(), ValetAssignment.assigned_at.desc())
             )
         ).scalars().first()
         if va is None:
             raise NotFoundError("VALET_NOT_FOUND", "No valet assignment found to credit tip")
         target_valet_id = va.valet_id
+
+    if not await db.scalar(select(ValetAssignment.assignment_id).where(
+        ValetAssignment.session_id == session_id,
+        ValetAssignment.valet_id == target_valet_id,
+        ValetAssignment.status == "COMPLETED",
+    ).limit(1)):
+        raise ForbiddenError("TIP_SCOPE", "Tip recipient must have completed work for this session")
 
     tip = ValetTip(
         session_id=session_id,
@@ -137,12 +148,10 @@ async def submit_valet_tip(
 async def update_payment(
     session_id: str,
     payload: PaymentUpdateRequest,
-    _: User = Depends(get_current_user),
+    user: User = Depends(require_roles(*ADMIN_ROLES)),
     db: AsyncSession = Depends(get_db),
 ):
-    session = (await db.execute(select(ValetSession).where(ValetSession.session_id == session_id))).scalar_one_or_none()
-    if session is None:
-        raise NotFoundError("SESSION_NOT_FOUND", "Valet session not found")
+    session = await locked_session(db, session_id, user=user)
 
     pay = (await db.execute(select(Payment).where(Payment.session_id == session_id))).scalar_one_or_none()
     if pay is None:

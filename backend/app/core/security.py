@@ -43,7 +43,8 @@ def create_token(
         "role": role,
         "business_id": business_id,
         "type": token_type,
-        "iat": int(now.timestamp()),
+        "jti": secrets.token_hex(16),
+        "iat": now.timestamp(),
         "exp": int((now + expires_delta).timestamp()),
     }
     return jwt.encode(payload, settings.SECRET_KEY, algorithm=settings.JWT_ALGORITHM)
@@ -51,7 +52,8 @@ def create_token(
 
 def decode_token(token: str) -> dict:
     settings = get_settings()
-    return jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.JWT_ALGORITHM])
+    return jwt.decode(token, settings.SECRET_KEY, algorithms=[settings.JWT_ALGORITHM],
+                      options={"require": ["exp", "iat", "sub", "type"]})
 
 
 def generate_otp(length: int = 6) -> str:

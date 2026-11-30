@@ -12,6 +12,7 @@ from sqlalchemy import (
     Float,
     ForeignKey,
     Integer,
+    Index,
     Numeric,
     String,
     UniqueConstraint,
@@ -40,6 +41,7 @@ class User(Base):
     password_hash: Mapped[str] = mapped_column(String(255), nullable=False)
     role: Mapped[UserRole] = mapped_column(SAEnum(UserRole), nullable=False)
     is_active: Mapped[bool] = mapped_column(Boolean, nullable=False, default=True)
+    auth_revoked_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
 
     valet_profile: Mapped["ValetStaff | None"] = relationship(back_populates="user", uselist=False)
@@ -71,10 +73,12 @@ class ValetStaff(Base):
 
 class Customer(Base):
     __tablename__ = "customers"
+    __table_args__ = (Index("uq_customer_business_phone", "business_id", "phone_number", unique=True),)
 
     customer_id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid_str)
     customer_name: Mapped[str | None] = mapped_column(String(120), nullable=True)
-    phone_number: Mapped[str] = mapped_column(String(32), unique=True, nullable=False, index=True)
+    business_id: Mapped[str | None] = mapped_column(ForeignKey("businesses.business_id"), index=True)
+    phone_number: Mapped[str] = mapped_column(String(32), nullable=False, index=True)
     registration_date: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
     customer_type: Mapped[str] = mapped_column(String(24), nullable=False, default="WALK_IN")
     customer_segment: Mapped[str] = mapped_column(String(32), nullable=False, default="STANDARD")

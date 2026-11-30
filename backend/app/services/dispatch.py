@@ -9,6 +9,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
 from app.core.middleware import metrics
+from app.core.resources import active_assignment
 from app.models.enums import (
     ValetAssignmentStatus,
     ValetAssignmentType,
@@ -16,7 +17,7 @@ from app.models.enums import (
 )
 from app.models.operations import ValetAssignment
 from app.models.tenancy import Business, BusinessFacilityLink
-from app.models.users import ValetStaff
+from app.models.users import User, ValetStaff
 
 
 async def assign_best_valet(
@@ -33,8 +34,15 @@ async def assign_best_valet(
     Returns None if no valet is currently on duty (request stays in queue).
     """
     exclude_valet_ids = exclude_valet_ids or set()
-    stmt = select(ValetStaff).where(
+    existing = await active_assignment(db, session_id, assignment_type)
+    if existing is not None:
+        return None
+    stmt = select(ValetStaff).join(User, User.user_id == ValetStaff.user_id).where(
         ValetStaff.business_id == business_id,
+        User.business_id == business_id,
+        User.is_active.is_(True),
+        User.role == "VALET",
+        ValetStaff.active_assignment_count < get_settings().VALET_MAX_ACTIVE_ASSIGNMENTS,
         ValetStaff.availability_status.in_(
             [
                 ValetAvailability.AVAILABLE,
@@ -42,7 +50,7 @@ async def assign_best_valet(
                 ValetAvailability.BUSY_RETRIEVAL,
             ]
         ),
-    )
+    ).order_by(ValetStaff.valet_id).with_for_update().execution_options(populate_existing=True)
     valets = [v for v in (await db.execute(stmt)).scalars().all() if v.valet_id not in exclude_valet_ids]
     if not valets:
         return None

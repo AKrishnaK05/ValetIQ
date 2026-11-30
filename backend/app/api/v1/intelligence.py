@@ -5,7 +5,7 @@ from __future__ import annotations
 from fastapi import APIRouter, Depends
 from pydantic import BaseModel, Field
 
-from app.core.dependencies import require_roles
+from app.core.dependencies import assert_business_access, require_roles
 from app.models.enums import UserRole
 from app.models.users import User
 from machine_learning.inference import (
@@ -114,8 +114,10 @@ class ValetOptimizeRequest(BaseModel):
 @router.post("/ml/predict/demand")
 async def api_predict_demand(
     payload: DemandPredictRequest,
-    _: User = Depends(require_roles(UserRole.SUPER_ADMIN, UserRole.BUSINESS_ADMIN)),
+    user: User = Depends(require_roles(UserRole.SUPER_ADMIN, UserRole.BUSINESS_ADMIN)),
 ):
+    if payload.business_id:
+        assert_business_access(user, payload.business_id)
     return predict_demand(payload.model_dump())
 
 

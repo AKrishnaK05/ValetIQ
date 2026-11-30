@@ -37,6 +37,8 @@ class BusinessConfigUpdate(BaseModel):
 
 class AdminPinUpdate(BaseModel):
     new_pin: str = Field(min_length=4, max_length=12)
+    current_pin: str | None = Field(default=None, min_length=4, max_length=12)
+    reason: str = Field(min_length=5, max_length=200)
 
 
 class FacilityCreate(BaseModel):

@@ -11,13 +11,17 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.config import get_settings
 from app.core.dependencies import assert_business_access, get_current_user, require_roles
 from app.core.exceptions import ConflictError, NotFoundError
+from app.core.rate_limit import enforce_admin_pin_budget, rate_limit
+from app.core.resources import lock_business
 from app.core.security import hash_password
+from app.core.security_audit import audit
 from app.database.session import get_db
 from app.models.enums import UserRole
 from app.models.tenancy import Business
 from app.models.users import User
 from app.schemas.customer import BusinessQrStatusUpdate
 from app.schemas.tenancy import AdminPinUpdate, BusinessConfigUpdate, BusinessCreate
+from app.services.otp_service import verify_admin_override_pin
 
 router = APIRouter(prefix="/businesses", tags=["Businesses"])
 
@@ -174,7 +178,7 @@ async def update_business_config(
     }
 
 
-@router.put("/{business_id}/admin-pin")
+@router.put("/{business_id}/admin-pin", dependencies=[Depends(rate_limit("admin_pin_update", max_requests=8))])
 async def set_admin_override_pin(
     business_id: str,
     payload: AdminPinUpdate,
@@ -182,10 +186,13 @@ async def set_admin_override_pin(
     db: AsyncSession = Depends(get_db),
 ):
     assert_business_access(current_user, business_id)
-    biz = (await db.execute(select(Business).where(Business.business_id == business_id))).scalar_one_or_none()
-    if biz is None:
-        raise NotFoundError("BUSINESS_NOT_FOUND", "Business not found")
-
+    biz = await lock_business(db, business_id)
+    await enforce_admin_pin_budget(business_id)
+    if len(payload.reason.strip()) < 5:
+        raise ConflictError("REASON_REQUIRED", "A reason is required for PIN changes")
+    if biz.admin_override_pin_hash:
+        verify_admin_override_pin(biz, payload.current_pin or "")
     biz.admin_override_pin_hash = hash_password(payload.new_pin)
+    audit(db, "ADMIN_PIN_CHANGED", actor_type="ADMIN", actor_id=current_user.user_id, business_id=business_id)
     await db.commit()
     return {"business_id": biz.business_id, "admin_pin_configured": True}

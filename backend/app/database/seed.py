@@ -57,6 +57,7 @@ async def seed_demo_data() -> None:
 
         fac_a = ParkingFacility(
             facility_name="Facility A (Plaza Lot)",
+            owner_business_id=biz.business_id,
             address="350m East Lane",
             total_capacity=20,
             base_hourly_cost=40.0,

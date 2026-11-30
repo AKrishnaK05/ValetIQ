@@ -49,11 +49,15 @@ class ValetSession(Base):
     __table_args__ = (
         Index("idx_sessions_biz_status", "business_id", "session_status"),
         Index("idx_sessions_cust_req", "customer_id", "request_timestamp"),
+        Index("uq_session_request_key", "business_id", "request_key", unique=True),
     )
 
     session_id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid_str)
     ticket_code: Mapped[str] = mapped_column(String(24), unique=True, nullable=False, index=True)
-    customer_token: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True, index=True, default=_customer_token)
+    # Compatibility column name. Only the SHA-256 digest is persisted.
+    customer_token: Mapped[str | None] = mapped_column(String(64), unique=True, nullable=True, index=True)
+    request_key: Mapped[str | None] = mapped_column(String(64))
+    request_fingerprint: Mapped[str | None] = mapped_column(String(64))
     request_channel: Mapped[str] = mapped_column(String(24), nullable=False, default="QR_WEB")
     customer_id: Mapped[str] = mapped_column(ForeignKey("customers.customer_id"), nullable=False)
     vehicle_id: Mapped[str] = mapped_column(ForeignKey("vehicles.vehicle_id"), nullable=False)
@@ -130,7 +134,14 @@ class ParkingAssignment(Base):
 
 class ValetAssignment(Base):
     __tablename__ = "valet_assignments"
-    __table_args__ = (Index("idx_va_valet_status", "valet_id", "status"),)
+    __table_args__ = (
+        Index("idx_va_valet_status", "valet_id", "status"),
+        Index(
+            "uq_active_valet_assignment", "session_id", "assignment_type", unique=True,
+            postgresql_where=text("status IN ('ASSIGNED', 'ACCEPTED', 'IN_PROGRESS')"),
+            sqlite_where=text("status IN ('ASSIGNED', 'ACCEPTED', 'IN_PROGRESS')"),
+        ),
+    )
 
     assignment_id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid_str)
     session_id: Mapped[str] = mapped_column(ForeignKey("valet_sessions.session_id", ondelete="CASCADE"), nullable=False, index=True)
@@ -152,6 +163,7 @@ class RetrievalReminder(Base):
     __tablename__ = "retrieval_reminders"
 
     reminder_id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid_str)
+    retry_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0, server_default="0")
     session_id: Mapped[str] = mapped_column(ForeignKey("valet_sessions.session_id", ondelete="CASCADE"), nullable=False, index=True)
     scheduled_for: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, index=True)
     status: Mapped[str] = mapped_column(String(24), nullable=False, default="SCHEDULED")

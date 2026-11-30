@@ -16,6 +16,8 @@ x-app-environment: &app-environment
   PUBLIC_BASE_URL: ${PUBLIC_BASE_URL:-}
   ENABLE_BACKGROUND_WORKERS: ${ENABLE_BACKGROUND_WORKERS:-false}
   REMINDER_POLL_INTERVAL_SEC: ${REMINDER_POLL_INTERVAL_SEC:-15}
+  VALET_MAX_ACTIVE_ASSIGNMENTS: ${VALET_MAX_ACTIVE_ASSIGNMENTS:-3}
+  CUSTOMER_FEEDBACK_HOURS: ${CUSTOMER_FEEDBACK_HOURS:-48}
   NOTIFICATION_CHANNEL: ${NOTIFICATION_CHANNEL:-IN_APP}
   LOCAL_MEDIA_DIR: /app/uploads
 
@@ -72,6 +74,17 @@ services:
       migrate:
         condition: service_completed_successfully
     restart: "no"
+
+  reminder_worker:
+    <<: *app-image
+    profiles: [reminders]
+    environment: *app-environment
+    command: ["python", "-m", "app.services.reminder_worker"]
+    networks: [operational]
+    depends_on:
+      backend:
+        condition: service_healthy
+    restart: "on-failure:3"
 
   backend:
     <<: *app-image

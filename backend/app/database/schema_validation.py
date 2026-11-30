@@ -125,20 +125,23 @@ def _verify_indexes(inspector, table: sa.Table, dialect: str, adopting: bool, is
             issues.append(f"{table.name}.{name}: index definition differs")
 
 
-def verify_schema(connection: sa.Connection, *, adopting: bool = False) -> None:
+def verify_schema(connection: sa.Connection, *, adopting: bool = False, phase3: bool = False) -> None:
     """Fail closed on drift. Only known additive QR differences can be repaired."""
+    from app.database.schema_0004 import schema as phase3_schema
+
+    expected_schema = phase3_schema if phase3 else schema
     inspector = sa.inspect(connection)
     dialect = connection.dialect.name
     reflected_tables = set(inspector.get_table_names()) - {VERSION_TABLE, LEGACY_VERSION_TABLE}
-    missing = sorted(schema.tables.keys() - reflected_tables)
-    extra = sorted(reflected_tables - schema.tables.keys())
+    missing = sorted(expected_schema.tables.keys() - reflected_tables)
+    extra = sorted(reflected_tables - expected_schema.tables.keys())
     if missing or extra:
         raise SchemaMismatch(f"OLTP tables differ (missing: {missing}, unexpected: {extra}).")
 
     issues = []
     migrator = MigrationContext.configure(connection).impl
     enums = {item["name"]: item["labels"] for item in inspector.get_enums()} if dialect == "postgresql" else {}
-    for table in schema.sorted_tables:
+    for table in expected_schema.sorted_tables:
         name = table.name
         actual = {item["name"]: item for item in inspector.get_columns(name)}
         for extra_column in sorted(actual.keys() - table.c.keys()):

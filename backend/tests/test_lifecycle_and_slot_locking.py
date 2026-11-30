@@ -25,6 +25,7 @@ async def test_full_lifecycle_gps_and_slot_exclusivity(test_env):
     # 1. Customer creates valet request
     s1_resp = await client.post(
         "/api/v1/sessions",
+        headers=h_admin,
         json={
             "business_id": biz_a,
             "customer_phone": "+919888000001",
@@ -52,7 +53,7 @@ async def test_full_lifecycle_gps_and_slot_exclusivity(test_env):
     # 2. Valet collects vehicle -> intelligent allocation locks Facility Near Slot 01
     col_resp = await client.post(
         f"/api/v1/sessions/{s1_id}/collect",
-        json={"fuel_level_pct": 70, "existing_damage_flag": False, "photo_urls": ["/uploads/sample.jpg"]},
+        json={"fuel_level_pct": 70, "existing_damage_flag": False},
         headers=h_v1,
     )
     assert col_resp.status_code == 200, col_resp.text
@@ -63,6 +64,7 @@ async def test_full_lifecycle_gps_and_slot_exclusivity(test_env):
     # 3. Second vehicle arrives -> must NOT get space1_id! (Slot 02 in Facility Near)
     s2_resp = await client.post(
         "/api/v1/sessions",
+        headers=h_admin,
         json={
             "business_id": biz_a,
             "customer_phone": "+919888000002",
@@ -86,6 +88,7 @@ async def test_full_lifecycle_gps_and_slot_exclusivity(test_env):
     # 4. Third vehicle arrives -> Facility Near is full -> must spill over to Facility Shared!
     s3_resp = await client.post(
         "/api/v1/sessions",
+        headers=h_admin,
         json={
             "business_id": biz_a,
             "customer_phone": "+919888000003",
@@ -120,7 +123,8 @@ async def test_full_lifecycle_gps_and_slot_exclusivity(test_env):
     assert gps_paused.json()["accepted"] is False
 
     # 6. Customer requests retrieval for s1 anytime -> retrieval assigned
-    ret_resp = await client.post(f"/api/v1/sessions/{s1_id}/request-retrieval")
+    guest = {"Authorization": f"Bearer {s1['customer_token']}"}
+    ret_resp = await client.post(f"/api/v1/sessions/{s1_id}/request-retrieval", headers=guest)
     assert ret_resp.status_code == 200
     ret_data = ret_resp.json()
     assert ret_data["session_status"] == "RETRIEVAL_ASSIGNED"
@@ -135,7 +139,10 @@ async def test_full_lifecycle_gps_and_slot_exclusivity(test_env):
         )
         assert prog.status_code == 200, prog.text
 
-    # Fetch OTP from NotificationLog (simulating WhatsApp delivery to customer)
+    code = await client.get("/api/customer/ticket/handover-code", headers=guest)
+    assert code.status_code == 200
+    otp = code.json()["otp"]
+    # Raw OTPs must not be persisted in notifications.
     async with SessionMaker() as db:
         notif = (
             await db.execute(
@@ -145,7 +152,7 @@ async def test_full_lifecycle_gps_and_slot_exclusivity(test_env):
                 )
             )
         ).scalar_one()
-        otp = notif.payload["otp"]
+        assert "otp" not in notif.payload
 
         outbox_types = [
             ev.event_type
@@ -174,6 +181,7 @@ async def test_full_lifecycle_gps_and_slot_exclusivity(test_env):
     # First check s2's valet assignment or create s4 to test rejection -> reassignment
     s4_resp = await client.post(
         "/api/v1/sessions",
+        headers=h_admin,
         json={
             "business_id": biz_a,
             "customer_phone": "+919888000004",

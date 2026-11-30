@@ -49,9 +49,15 @@ async def isolated_database(integration_settings):
 
 @pytest.fixture
 def migration():
-    def run(url: URL, action: str = "upgrade"):
+    def run(url: URL, action: str = "upgrade", *, revision: str | None = None):
+        command = [sys.executable, "-B", "-m", "app.database.migrate", action]
+        if revision is not None:
+            from app.database.migrate import alembic_config
+
+            command = [sys.executable, "-B", "-m", "alembic", "-c", alembic_config().config_file_name,
+                       "upgrade", revision]
         return subprocess.run(
-            [sys.executable, "-B", "-m", "app.database.migrate", action],
+            command,
             env={**os.environ, "DATABASE_URL": url.render_as_string(hide_password=False)},
             capture_output=True,
             text=True,

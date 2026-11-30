@@ -52,6 +52,8 @@ valetiq/
 
 ## Quick Start (Local Development)
 
+The security-hardened backend uses the [Phase 3 frontend contract](docs/api/PHASE_03_FRONTEND_INTEGRATION_CONTRACT.md). Use the disposable verification client for the complete custody journey until the separate frontend cutover is verified.
+
 Use Python 3.11, Node.js 20 with npm, and Flutter 3.41.1 for the Android demo. See the [operational deployment runbook](docs/deployment/OPERATIONAL_STACK.md) for Compose, migration and backup instructions.
 
 1. **Backend & Seed Data:**

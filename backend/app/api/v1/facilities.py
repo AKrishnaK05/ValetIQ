@@ -8,6 +8,8 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import assert_business_access, get_current_user, require_roles
 from app.core.exceptions import BadRequestError, ConflictError, NotFoundError
+from app.core.resources import facility_access, lock_business, tenant_scope
+from app.core.security_audit import audit
 from app.database.session import get_db
 from app.models.enums import SpaceOccupancy, UserRole
 from app.models.tenancy import (
@@ -33,7 +35,7 @@ async def list_linked_facilities(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    target_biz = business_id or current_user.business_id
+    target_biz = tenant_scope(current_user, business_id)
     if target_biz:
         assert_business_access(current_user, target_biz)
         stmt = (
@@ -72,10 +74,11 @@ async def list_linked_facilities(
 @router.post("", status_code=status.HTTP_201_CREATED)
 async def create_facility(
     payload: FacilityCreate,
-    _: User = Depends(require_roles(UserRole.SUPER_ADMIN, UserRole.BUSINESS_ADMIN, UserRole.FACILITY_MANAGER)),
+    current_user: User = Depends(require_roles(UserRole.SUPER_ADMIN, UserRole.BUSINESS_ADMIN, UserRole.FACILITY_MANAGER)),
     db: AsyncSession = Depends(get_db),
 ):
     fac = ParkingFacility(
+        owner_business_id=tenant_scope(current_user),
         facility_name=payload.facility_name,
         address=payload.address,
         latitude=payload.latitude,
@@ -89,6 +92,7 @@ async def create_facility(
     await db.refresh(fac)
     return {
         "facility_id": fac.facility_id,
+        "owner_business_id": fac.owner_business_id,
         "facility_name": fac.facility_name,
         "total_capacity": fac.total_capacity,
         "base_hourly_cost": float(fac.base_hourly_cost),
@@ -101,11 +105,9 @@ async def link_business_facility(
     current_user: User = Depends(require_roles(UserRole.SUPER_ADMIN, UserRole.BUSINESS_ADMIN)),
     db: AsyncSession = Depends(get_db),
 ):
-    assert_business_access(current_user, payload.business_id)
-    biz = (await db.execute(select(Business).where(Business.business_id == payload.business_id))).scalar_one_or_none()
-    fac = (await db.execute(select(ParkingFacility).where(ParkingFacility.facility_id == payload.facility_id))).scalar_one_or_none()
-    if biz is None or fac is None:
-        raise NotFoundError("ENTITY_NOT_FOUND", "Business or Facility not found")
+    tenant_scope(current_user, payload.business_id)
+    await lock_business(db, payload.business_id)
+    await facility_access(db, payload.facility_id, current_user, manage=True)
 
     existing = (
         await db.execute(
@@ -127,6 +129,8 @@ async def link_business_facility(
         priority_rank=payload.priority_rank,
     )
     db.add(link)
+    audit(db, "FACILITY_LINK_CREATED", actor_type="STAFF", actor_id=current_user.user_id,
+          business_id=payload.business_id, facility_id=payload.facility_id)
     await db.commit()
     await db.refresh(link)
     return {"link_id": link.link_id, "business_id": link.business_id, "facility_id": link.facility_id}
@@ -136,14 +140,12 @@ async def link_business_facility(
 async def create_spaces_bulk(
     facility_id: str,
     payload: BulkSpacesCreate,
-    _: User = Depends(require_roles(UserRole.SUPER_ADMIN, UserRole.BUSINESS_ADMIN, UserRole.FACILITY_MANAGER)),
+    current_user: User = Depends(require_roles(UserRole.SUPER_ADMIN, UserRole.BUSINESS_ADMIN, UserRole.FACILITY_MANAGER)),
     db: AsyncSession = Depends(get_db),
 ):
-    fac = (await db.execute(select(ParkingFacility).where(ParkingFacility.facility_id == facility_id))).scalar_one_or_none()
-    if fac is None:
-        raise NotFoundError("FACILITY_NOT_FOUND", "Parking facility not found")
-    if payload.end_slot < payload.start_slot:
-        raise BadRequestError("INVALID_RANGE", "end_slot must be >= start_slot")
+    await facility_access(db, facility_id, current_user, manage=True)
+    if not 0 <= payload.end_slot - payload.start_slot < 500:
+        raise BadRequestError("INVALID_RANGE", "Provide an ascending range of at most 500 slots")
 
     created = []
     for num in range(payload.start_slot, payload.end_slot + 1):
@@ -164,12 +166,10 @@ async def create_spaces_bulk(
 @router.get("/{facility_id}/occupancy", response_model=FacilityOccupancyResponse)
 async def get_facility_occupancy(
     facility_id: str,
-    _: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    fac = (await db.execute(select(ParkingFacility).where(ParkingFacility.facility_id == facility_id))).scalar_one_or_none()
-    if fac is None:
-        raise NotFoundError("FACILITY_NOT_FOUND", "Parking facility not found")
+    fac = await facility_access(db, facility_id, current_user)
 
     counts_stmt = (
         select(ParkingSpace.occupancy_status, func.count(ParkingSpace.space_id))
@@ -201,12 +201,10 @@ async def get_facility_occupancy(
 async def list_facility_spaces(
     facility_id: str,
     available_only: bool = False,
-    _: User = Depends(get_current_user),
+    current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    fac = (await db.execute(select(ParkingFacility).where(ParkingFacility.facility_id == facility_id))).scalar_one_or_none()
-    if fac is None:
-        raise NotFoundError("FACILITY_NOT_FOUND", "Parking facility not found")
+    await facility_access(db, facility_id, current_user, manage=not available_only)
 
     stmt = select(ParkingSpace).where(
         ParkingSpace.facility_id == facility_id,

@@ -1,0 +1,3 @@
+# Versions selected to clear the package-tool advisories found on the Phase 2 image.
+pip==26.2
+setuptools==84.1.0

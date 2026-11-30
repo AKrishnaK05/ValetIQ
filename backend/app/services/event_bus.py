@@ -9,9 +9,21 @@ import uuid
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.redis_client import RedisError, get_redis
+from app.core.security_audit import request_id
 from app.models.operations import AuditLog, OutboxEvent
 
 logger = logging.getLogger(__name__)
+
+
+def stage_realtime(db: AsyncSession, channel: str, event_type: str, data: dict) -> None:
+    db.info.setdefault("realtime", []).append((channel, event_type, data))
+
+
+async def commit_with_realtime(db: AsyncSession) -> None:
+    pending = db.info.pop("realtime", [])
+    await db.commit()
+    for channel, event_type, data in pending:
+        await broadcast_realtime(channel, event_type, data)
 
 async def record_domain_event(
     db: AsyncSession,
@@ -59,7 +71,7 @@ async def record_domain_event(
                 business_id=business_id,
                 session_id=session_id,
                 action=audit_action,
-                details=payload,
+                details={**payload, "request_id": request_id.get()},
                 created_at=now,
             )
         )

@@ -74,9 +74,11 @@ async def test_ml_assisted_allocation_and_dispatch(test_env):
     client = test_env["client"]
     valet_tok = await login_as(client, "valet1@valetiq.com", "Valet@123")
     h_v = {"Authorization": f"Bearer {valet_tok}"}
+    admin = {"Authorization": f"Bearer {await login_as(client, 'admina@valetiq.com', 'Admin@123')}"}
 
     s = await client.post(
         "/api/v1/sessions",
+        headers=admin,
         json={
             "business_id": test_env["biz_a_id"],
             "customer_phone": "+919111222333",
@@ -93,6 +95,7 @@ async def test_ml_assisted_allocation_and_dispatch(test_env):
     assert col.json()["session_status"] == "PARKING_ASSIGNED"
     await client.post(f"/api/v1/sessions/{s_id}/confirm-parked", json={}, headers=h_v)
 
-    ret = await client.post(f"/api/v1/sessions/{s_id}/request-retrieval")
+    guest = {"Authorization": f"Bearer {s.json()['customer_token']}"}
+    ret = await client.post(f"/api/v1/sessions/{s_id}/request-retrieval", headers=guest)
     assert ret.status_code == 200
     assert ret.json()["estimated_retrieval_eta_sec"] > 0

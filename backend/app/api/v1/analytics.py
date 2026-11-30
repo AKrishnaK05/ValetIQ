@@ -7,6 +7,7 @@ from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import assert_business_access, require_roles
+from app.core.resources import tenant_scope
 from app.database.session import get_db
 from app.models.enums import SessionStatus, SpaceOccupancy, UserRole, ValetAvailability
 from app.models.operations import Review, ValetSession, ValetTip
@@ -22,7 +23,7 @@ async def get_live_summary(
     current_user: User = Depends(require_roles(UserRole.SUPER_ADMIN, UserRole.BUSINESS_ADMIN)),
     db: AsyncSession = Depends(get_db),
 ):
-    target_biz = business_id or current_user.business_id
+    target_biz = tenant_scope(current_user, business_id)
     if target_biz:
         assert_business_access(current_user, target_biz)
 
@@ -39,7 +40,9 @@ async def get_live_summary(
     # Linked facilities occupancy
     space_stmt = select(ParkingSpace.occupancy_status, func.count(ParkingSpace.space_id)).group_by(ParkingSpace.occupancy_status)
     if target_biz:
-        fac_ids_sub = select(BusinessFacilityLink.facility_id).where(BusinessFacilityLink.business_id == target_biz)
+        fac_ids_sub = select(BusinessFacilityLink.facility_id).where(
+            BusinessFacilityLink.business_id == target_biz, BusinessFacilityLink.is_active.is_(True)
+        )
         space_stmt = space_stmt.where(ParkingSpace.facility_id.in_(fac_ids_sub))
     space_counts = {st.value: int(cnt) for st, cnt in (await db.execute(space_stmt)).all()}
 

@@ -24,7 +24,7 @@ PUBLIC_ORIGIN = "https://valetiq-verification.example.test"
 BUSINESS_NAME = "ValetIQ Verification Venue"
 ADMIN_EMAIL = "operations-smoke@example.com"
 VALET_EMAIL = "valet-smoke@example.com"
-PHOTO = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+X2ioAAAAASUVORK5CYII=")
+PHOTO = base64.b64decode("iVBORw0KGgoAAAANSUhEUgAAAAIAAAACCAIAAAD91JpzAAAAC0lEQVR4nGNgQAYAAA4AAamRc7EAAAAASUVORK5CYII=")
 _CREATE_ADMIN = """
 import asyncio
 import sys
@@ -199,6 +199,15 @@ def asset_check(client: httpx.Client, path: str, prefix: str):
         assert result.content and "text/html" not in result.headers.get("content-type", "")
 
 
+def open_socket(client, url: str, headers: dict, *, business: str | None = None):
+    if business is None:
+        ticket = response(client, "POST", "/api/customer/ws-ticket", 200, headers=headers).json()
+    else:
+        ticket = response(client, "POST", "/api/v1/ws-ticket", 200, headers=headers,
+                          json={"scope": "admin", "business_id": business}).json()
+    return connect(url, open_timeout=10, proxy=None, subprotocols=[ticket["protocol"], ticket["ticket"]])
+
+
 def smoke_journey(stack, client):
     admin_password, valet_password = secrets.token_hex(18), secrets.token_hex(18)
     stack.compose("exec", "-T", "backend", "python", "-c", _CREATE_ADMIN, input_data=admin_password.encode())
@@ -239,8 +248,8 @@ def smoke_journey(stack, client):
     assert lookup.json()["business_name"] == BUSINESS_NAME
 
     ws_origin = stack.origin.replace("http://", "ws://", 1)
-    ws_url = f"{ws_origin}/ws/admin/{business}?token={quote(auth['access_token'])}"
-    with connect(ws_url, open_timeout=10, proxy=None) as websocket:
+    ws_url = f"{ws_origin}/ws/admin/{business}"
+    with open_socket(client, ws_url, admin, business=business) as websocket:
         ticket = response(client, "POST", "/api/customer/requests", 201, json={
             "business_identifier": qr["qr_token"], "registration_number": "TEST0201",
             "vehicle_type": "SEDAN", "vehicle_model": "Synthetic sedan",
@@ -253,8 +262,9 @@ def smoke_journey(stack, client):
     assert ticket["assigned_valet"]["employee_name"] == "Smoke Valet"
     assert event["type"] == "session.updated" and event["data"]["session_id"] == session_id
     path = f"/api/v1/sessions/{session_id}"
-    customer_token = quote(ticket["customer_token"])
-    with connect(f"{ws_origin}/ws/customer/{customer_token}", open_timeout=10, proxy=None) as websocket:
+    customer_token = ticket["customer_token"]
+    guest = {"Authorization": f"Bearer {customer_token}"}
+    with open_socket(client, f"{ws_origin}/ws/customer", guest) as websocket:
         response(client, "POST", f"{path}/collect", 200, headers=valet, json={"fuel_level_pct": 70})
         update = json.loads(websocket.recv(timeout=10))
         assert update["type"] == "session.updated" and update["data"]["session_id"] == session_id
@@ -262,8 +272,11 @@ def smoke_journey(stack, client):
         "file": ("synthetic.png", PHOTO, "image/png"),
     }).json()["photo_url"]
     response(client, "POST", f"{path}/confirm-parked", 200, headers=valet, json={})
-    customer = response(client, "GET", f"/api/customer/tickets/{customer_token}", 200).json()
+    customer = response(client, "GET", "/api/customer/ticket", 200, headers=guest).json()
     assert customer["session_status"] == "PARKED"
+    response(client, "GET", photo, 401)
+    photo_bytes = response(client, "GET", photo, 200, headers=admin).content
+    assert photo_bytes.startswith(b"\x89PNG\r\n\x1a\n")
     logs = stack.compose("logs", "--no-log-prefix", "backend", "admin_dashboard")
     request_secrets = (auth["access_token"], ticket["customer_token"], qr["qr_token"])
     assert all(secret.encode() not in logs.stdout + logs.stderr for secret in (*request_secrets, *stack.credentials))
@@ -271,14 +284,15 @@ def smoke_journey(stack, client):
 
     return {
         "admin": admin, "auth": auth, "login": login, "qr_path": qr_path, "ws_url": ws_url,
-        "session_id": session_id, "session_path": path, "photo": photo, "ticket_code": ticket["ticket_code"],
+        "session_id": session_id, "session_path": path, "photo": photo, "photo_bytes": photo_bytes,
+        "ticket_code": ticket["ticket_code"], "business_id": business,
     }
 
 
 def verify_recovery(stack, client, journey):
     stack.verify_weak_secret_refusal()
     backend_before = stack.compose("ps", "-q", "backend").stdout
-    with connect(journey["ws_url"], open_timeout=10, proxy=None) as websocket:
+    with open_socket(client, journey["ws_url"], journey["admin"], business=journey["business_id"]) as websocket:
         stack.compose("stop", "redis")
         wait_ready(client, database=True, redis=False)
         denied = response(client, "POST", "/api/v1/auth/login", 503, json=journey["login"])
@@ -293,8 +307,10 @@ def verify_recovery(stack, client, journey):
     stack.compose("start", "redis")
     wait_ready(client, database=True, redis=True)
     response(client, "POST", "/api/v1/auth/login", 200, json=journey["login"])
+    with open_socket(client, journey["ws_url"], journey["admin"], business=journey["business_id"]) as reconnected:
+        assert reconnected.subprotocol == "valetiq.v1"
     assert stack.compose("ps", "-q", "backend").stdout == backend_before
-    print("Redis outage produced readiness and login 503, preserved DB reads, and recovered without backend replacement.", flush=True)
+    print("Redis outage returned readiness and login 503 and closed the socket with 1013. Reads continued and a fresh socket reconnected.", flush=True)
 
     stack.compose("stop", "postgres")
     wait_ready(client, database=False, redis=True)
@@ -320,7 +336,7 @@ def verify_recovery(stack, client, journey):
     stack.compose("up", "--no-build", "--wait", "--wait-timeout", "120")
     wait_ready(client, database=True, redis=True)
     response(client, "GET", journey["session_path"], 200, headers=journey["admin"])
-    assert response(client, "GET", journey["photo"], 200).content == PHOTO
+    assert response(client, "GET", journey["photo"], 200, headers=journey["admin"]).content == journey["photo_bytes"]
     print("Migration failure gated startup. Corrected configuration restored service, ticket and photo after replacement.", flush=True)
 
 

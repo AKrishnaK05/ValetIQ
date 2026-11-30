@@ -113,12 +113,14 @@ async def test_env(tmp_path):
         await db.flush()
 
         v1 = ValetStaff(
+            valet_id="00000000-0000-4000-8000-000000000001",
             user_id=valet_u1.user_id,
             business_id=biz_a.business_id,
             employee_name="Valet One",
             availability_status=ValetAvailability.AVAILABLE,
         )
         v2 = ValetStaff(
+            valet_id="00000000-0000-4000-8000-000000000002",
             user_id=valet_u2.user_id,
             business_id=biz_a.business_id,
             employee_name="Valet Two",

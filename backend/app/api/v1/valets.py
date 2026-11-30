@@ -8,7 +8,8 @@ from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.dependencies import assert_business_access, require_roles
-from app.core.exceptions import ConflictError, NotFoundError
+from app.core.exceptions import ConflictError, ForbiddenError, NotFoundError
+from app.core.resources import facility_linked, lock_business, tenant_scope
 from app.database.session import get_db
 from app.models.enums import (
     SessionStatus,
@@ -25,12 +26,15 @@ from app.schemas.sessions import (
 )
 from app.services.dispatch import assign_best_valet
 from app.services.event_bus import broadcast_realtime
+from app.services.lifecycle import _release_valet_if_idle
 
 router = APIRouter(prefix="/valets", tags=["Valets"])
 
 
 async def _get_valet_for_user(db: AsyncSession, user: User) -> ValetStaff:
-    valet = (await db.execute(select(ValetStaff).where(ValetStaff.user_id == user.user_id))).scalar_one_or_none()
+    valet = await db.scalar(select(ValetStaff).where(
+        ValetStaff.user_id == user.user_id, ValetStaff.business_id == user.business_id,
+    ))
     if valet is None:
         raise NotFoundError("VALET_PROFILE_NOT_FOUND", "No valet profile linked to this user")
     return valet
@@ -42,7 +46,7 @@ async def list_business_valets(
     current_user: User = Depends(require_roles(UserRole.SUPER_ADMIN, UserRole.BUSINESS_ADMIN)),
     db: AsyncSession = Depends(get_db),
 ):
-    target_biz = business_id or current_user.business_id
+    target_biz = tenant_scope(current_user, business_id)
     if target_biz:
         assert_business_access(current_user, target_biz)
         stmt = select(ValetStaff).where(ValetStaff.business_id == target_biz)
@@ -72,9 +76,16 @@ async def update_my_status(
     current_user: User = Depends(require_roles(UserRole.VALET)),
     db: AsyncSession = Depends(get_db),
 ):
+    await lock_business(db, current_user.business_id)
     valet = await _get_valet_for_user(db, current_user)
+    if payload.availability_status not in (ValetAvailability.AVAILABLE, ValetAvailability.ON_BREAK, ValetAvailability.OFF_DUTY):
+        raise ForbiddenError("INVALID_AVAILABILITY", "Busy availability is managed by assignment transitions")
+    if payload.availability_status == ValetAvailability.AVAILABLE and valet.active_assignment_count:
+        raise ConflictError("ACTIVE_ASSIGNMENTS", "Finish active work before marking yourself available")
     valet.availability_status = payload.availability_status
     if payload.current_facility_id is not None:
+        if not await facility_linked(db, payload.current_facility_id, current_user.business_id):
+            raise ForbiddenError("FACILITY_FORBIDDEN", "The venue cannot use this facility")
         valet.current_facility_id = payload.current_facility_id
     if payload.availability_status in (ValetAvailability.OFF_DUTY, ValetAvailability.ON_BREAK):
         valet.gps_tracking_active = False
@@ -95,6 +106,7 @@ async def update_my_location(
     """
     Accepts live GPS coordinates ONLY while valet is in an active pickup/retrieval transit.
     """
+    await lock_business(db, current_user.business_id)
     valet = await _get_valet_for_user(db, current_user)
     if not valet.gps_tracking_active or valet.active_assignment_count == 0:
         return {"accepted": False, "gps_tracking_active": False, "message": "GPS paused when not in active transit"}
@@ -147,6 +159,7 @@ async def respond_assignment(
     current_user: User = Depends(require_roles(UserRole.VALET)),
     db: AsyncSession = Depends(get_db),
 ):
+    await lock_business(db, current_user.business_id)
     valet = await _get_valet_for_user(db, current_user)
     va = (await db.execute(select(ValetAssignment).where(ValetAssignment.assignment_id == assignment_id))).scalar_one_or_none()
     if va is None or va.valet_id != valet.valet_id:
@@ -156,6 +169,8 @@ async def respond_assignment(
 
     now = datetime.now(timezone.utc)
     if payload.accept:
+        if valet.availability_status in (ValetAvailability.ON_BREAK, ValetAvailability.OFF_DUTY):
+            raise ConflictError("VALET_UNAVAILABLE", "The assigned valet must be on duty")
         va.status = ValetAssignmentStatus.ACCEPTED
         va.accepted_at = now
         valet.gps_tracking_active = True
@@ -165,10 +180,7 @@ async def respond_assignment(
     # Rejected -> free this valet and re-dispatch to next best valet
     va.status = ValetAssignmentStatus.REJECTED
     va.rejection_reason = payload.rejection_reason or "Valet unavailable"
-    valet.active_assignment_count = max(0, valet.active_assignment_count - 1)
-    if valet.active_assignment_count == 0:
-        valet.availability_status = ValetAvailability.AVAILABLE
-        valet.gps_tracking_active = False
+    await _release_valet_if_idle(valet)
 
     session = (await db.execute(select(ValetSession).where(ValetSession.session_id == va.session_id))).scalar_one()
     reassigned = await assign_best_valet(

@@ -82,6 +82,9 @@ class ParkingFacility(Base):
     __tablename__ = "parking_facilities"
 
     facility_id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid_str)
+    owner_business_id: Mapped[str | None] = mapped_column(
+        ForeignKey("businesses.business_id", ondelete="SET NULL"), index=True
+    )
     facility_name: Mapped[str] = mapped_column(String(160), nullable=False)
     address: Mapped[str] = mapped_column(Text, nullable=False)
     latitude: Mapped[float] = mapped_column(Float, nullable=False, default=28.5355)

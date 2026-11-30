@@ -22,3 +22,5 @@ services:
     environment: *production-environment
   seed:
     environment: *production-environment
+  reminder_worker:
+    environment: *production-environment

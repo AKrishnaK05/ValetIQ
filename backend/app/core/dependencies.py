@@ -2,7 +2,9 @@
 
 from __future__ import annotations
 
-from fastapi import Depends, HTTPException, status
+from datetime import timezone
+import time
+from fastapi import Depends, HTTPException, Request, status
 from fastapi.security import HTTPAuthorizationCredentials, HTTPBearer
 import jwt
 from sqlalchemy import select
@@ -12,12 +14,19 @@ from app.core.exceptions import ForbiddenError
 from app.core.security import decode_token
 from app.database.session import get_db
 from app.models.enums import UserRole
+from app.models.tenancy import Business
 from app.models.users import User
 
 bearer_scheme = HTTPBearer(auto_error=False)
 
 
+def token_revoked(user: User, issued_at: float) -> bool:
+    revoked = user.auth_revoked_at
+    return bool(revoked and issued_at <= revoked.replace(tzinfo=revoked.tzinfo or timezone.utc).timestamp())
+
+
 async def get_current_user(
+    request: Request,
     creds: HTTPAuthorizationCredentials | None = Depends(bearer_scheme),
     db: AsyncSession = Depends(get_db),
 ) -> User:
@@ -26,29 +35,46 @@ async def get_current_user(
             status_code=status.HTTP_401_UNAUTHORIZED,
             detail={"code": "NOT_AUTHENTICATED", "message": "Missing bearer token"},
         )
-    try:
-        payload = decode_token(creds.credentials)
-    except jwt.PyJWTError as exc:
-        raise HTTPException(
-            status_code=status.HTTP_401_UNAUTHORIZED,
-            detail={"code": "INVALID_TOKEN", "message": f"Invalid or expired token: {exc}"},
-        ) from exc
+    user, _ = await authenticated_user(db, creds.credentials)
+    request.state.security_actor = {"actor_id": user.user_id, "business_id": user.business_id, "role": user.role.value}
+    return user
 
-    if payload.get("type") != "access":
+
+async def authenticated_user(
+    db: AsyncSession, token: str, *, kind: str = "access", lock_account: bool = False,
+) -> tuple[User, dict]:
+    try:
+        payload = decode_token(token)
+    except jwt.PyJWTError:
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail={"code": "INVALID_TOKEN_TYPE", "message": "Access token required"},
+            detail={"code": "INVALID_TOKEN", "message": "Invalid or expired credential"},
+        ) from None
+
+    if payload.get("type") != kind:
+        raise HTTPException(
+            status_code=status.HTTP_401_UNAUTHORIZED,
+            detail={"code": "INVALID_TOKEN_TYPE", "message": f"{kind.capitalize()} token required"},
         )
 
     user_id = payload.get("sub")
-    res = await db.execute(select(User).where(User.user_id == user_id, User.is_active.is_(True)))
-    user = res.scalar_one_or_none()
-    if user is None:
+    query = select(User).where(User.user_id == user_id, User.is_active.is_(True))
+    if lock_account:
+        query = query.with_for_update().execution_options(populate_existing=True)
+    user = await db.scalar(query)
+    if time.time() >= payload["exp"]:
+        raise HTTPException(401, detail={"code": "INVALID_TOKEN", "message": "Invalid or expired credential"})
+    if (user is None or user.role.value != payload.get("role") or user.business_id != payload.get("business_id")
+            or token_revoked(user, float(payload["iat"]))):
         raise HTTPException(
             status_code=status.HTTP_401_UNAUTHORIZED,
-            detail={"code": "USER_NOT_FOUND", "message": "User inactive or not found"},
+            detail={"code": "ACCOUNT_CHANGED", "message": "Account is unavailable or its scope has changed"},
         )
-    return user
+    if user.role != UserRole.SUPER_ADMIN and (
+        not user.business_id or not await db.scalar(select(Business.is_active).where(Business.business_id == user.business_id))
+    ):
+        raise ForbiddenError("TENANT_REQUIRED", "An active business membership is required")
+    return user, payload
 
 
 def require_roles(*allowed_roles: UserRole):
@@ -64,5 +90,5 @@ def assert_business_access(user: User, target_business_id: str) -> None:
     """Enforce tenant isolation: only SUPER_ADMIN can access across businesses."""
     if user.role == UserRole.SUPER_ADMIN:
         return
-    if user.business_id != target_business_id:
+    if not user.business_id or user.business_id != target_business_id:
         raise ForbiddenError("TENANT_ISOLATION_VIOLATION", "Access restricted to your assigned business")

@@ -18,8 +18,9 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
 RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 
-COPY backend/requirements.txt backend/requirements-inference.txt /app/backend/
-RUN pip install --no-cache-dir -r backend/requirements.txt -r backend/requirements-inference.txt
+COPY backend/requirements.txt backend/requirements-inference.txt backend/requirements-toolchain.txt /app/backend/
+RUN python -m pip install --no-cache-dir -r backend/requirements-toolchain.txt \
+    && python -m pip install --no-cache-dir -r backend/requirements.txt -r backend/requirements-inference.txt
 
 COPY backend/app /app/backend/app
 COPY backend/alembic.ini /app/backend/

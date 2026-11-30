@@ -8,6 +8,16 @@ from app.core.config import get_settings
 from app.core.redis_client import RedisError, increment_window
 
 
+async def enforce_admin_pin_budget(business_id: str) -> None:
+    try:
+        count = await increment_window(f"rl:venue-pin:{business_id}", 300)
+    except RedisError:
+        raise HTTPException(503, detail={"code": "RATE_LIMIT_UNAVAILABLE", "message": "Request protection unavailable"}) from None
+    if count > 12:
+        raise HTTPException(429, detail={"code": "RATE_LIMIT_EXCEEDED", "message": "Venue PIN attempt limit reached"},
+                            headers={"Retry-After": "300"})
+
+
 def rate_limit(scope: str, max_requests: int | None = None, window_sec: int = 60):
     async def _limiter(request: Request) -> None:
         settings = get_settings()
