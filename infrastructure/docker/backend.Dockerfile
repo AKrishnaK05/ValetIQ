@@ -6,11 +6,13 @@ ENV PYTHONDONTWRITEBYTECODE=1 \
     PYTHONUNBUFFERED=1 \
     PYTHONPATH=/app:/app/backend
 
-COPY backend/requirements.txt /app/backend/requirements.txt
-RUN pip install --no-cache-dir -r /app/backend/requirements.txt \
-    lightgbm>=4.3.0 scikit-learn>=1.5.0 scipy>=1.13.0 joblib>=1.4.0 pandas>=2.2.0
+RUN apt-get update && apt-get install -y --no-install-recommends libgomp1 \
+    && rm -rf /var/lib/apt/lists/*
 
-COPY backend /app/backend
+COPY backend/requirements.txt backend/requirements-inference.txt /app/backend/
+RUN pip install --no-cache-dir -r backend/requirements.txt -r backend/requirements-inference.txt
+
+COPY backend/app /app/backend/app
 COPY machine_learning /app/machine_learning
 
 RUN mkdir -p /app/uploads

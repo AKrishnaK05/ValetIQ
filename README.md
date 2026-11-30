@@ -52,40 +52,50 @@ valetiq/
 
 ## Quick Start (Local Development)
 
+Use Python 3.11, Node.js 20 with npm, and Flutter 3.41.1 for the Android demo. See the [Phase 1 foundation report](docs/reports/PHASE_01_FOUNDATION_REPORT.md) for toolchain details, validation results, and deployment limitations.
+
 1. **Backend & Seed Data:**
    ```powershell
+   python -m pip install -r backend/requirements.txt -r backend/requirements-inference.txt
    cd backend
    python -m app.database.seed
    uvicorn app.main:app --reload --port 8000
    ```
    - OpenAPI Docs: `http://localhost:8000/docs`
-   - Customer QR Web App: `http://localhost:8000/valet/REST-A`
+   - Build the customer app with `npm run build` in `frontend/customer_web` before starting the backend if you want FastAPI to serve `http://localhost:8000/valet/REST-A`.
 
 2. **Customer Web App Dev Server (Optional, React + TypeScript):**
    ```powershell
    cd frontend/customer_web
-   npm install && npm run dev
+   npm ci
+   npm run dev
    ```
    - Open `http://localhost:5174/valet/REST-A`
 
 3. **Admin Dashboard (React + TypeScript):**
    ```powershell
    cd frontend/admin_dashboard
-   npm install && npm run dev
+   npm ci
+   npm run dev
    ```
    - Open `http://localhost:5173` (`admin@restauranta.com` / `Admin@123`)
 
-4. **Valet Mobile App (Flutter):**
+4. **Valet Mobile App (Flutter, Android debug):**
    ```powershell
    cd frontend/valet_app
-   flutter pub get && flutter run
+   flutter pub get --enforce-lockfile
+   flutter devices
+   flutter run -d <device-id>
    ```
-   - Sign in as `valet1@restauranta.com` / `Valet@123`
+   - Run the backend on `0.0.0.0:8000` for LAN access. Enter `http://10.0.2.2:8000/api/v1` for the Android emulator or `http://<host-LAN-IP>:8000/api/v1` on a phone on the same network. Use the development seed accounts.
 
-5. **Docker Stack (Full Platform):**
+5. **Infrastructure-only Compose (local PostgreSQL and Redis):**
    ```powershell
-   docker compose --profile full up --build -d
+   docker compose --env-file .env.example config --quiet
+   docker compose up -d postgres redis
    ```
+
+   The app images can be built separately with `docker compose --profile app build backend admin_dashboard`. Complete application startup, customer containerization, and the streaming stack are follow-up phases. See the [repository audit](docs/audits/REPOSITORY_AUDIT.md).
 
 ---
 

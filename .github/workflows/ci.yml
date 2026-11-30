@@ -16,7 +16,7 @@ jobs:
           python-version: "3.11"
       - name: Install backend & ML dependencies
         run: |
-          pip install -r backend/requirements.txt lightgbm scikit-learn scipy joblib pandas
+          python -m pip install -r backend/requirements.txt -r backend/requirements-inference.txt
       - name: Run Pytest suite
         run: |
           python -m pytest -v backend/tests
@@ -53,13 +53,13 @@ jobs:
       - uses: actions/checkout@v4
       - uses: subosito/flutter-action@v2
         with:
-          flutter-version: "3.24.0"
+          flutter-version: "3.41.1"
       - name: Analyze & test Flutter app
         working-directory: frontend/valet_app
         run: |
-          flutter pub get
-          flutter analyze
-          flutter test
+          flutter pub get --enforce-lockfile
+          flutter analyze --no-pub
+          flutter test --no-pub
 
   docker-compose-validate:
     runs-on: ubuntu-latest

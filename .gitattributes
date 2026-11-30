@@ -1,0 +1,2 @@
+# The Android wrapper runs directly on POSIX hosts.
+frontend/valet_app/android/gradlew text eol=lf
