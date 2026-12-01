@@ -58,6 +58,7 @@ class VerificationStack:
         self.postgres_password = secrets.token_hex(24)
         redis_password = secrets.token_hex(24)
         self.credentials = [self.postgres_password, redis_password, secrets.token_hex(32), secrets.token_hex(32)]
+        self.profiles = ["app"]
         self.settings = {
             "POSTGRES_USER": "valetiq_verify",
             "POSTGRES_DB": self.database,
@@ -89,7 +90,7 @@ class VerificationStack:
             [
                 "docker", "compose", "-p", self.project, "--env-file", str(self.env_file),
                 "-f", "docker-compose.yml", "-f", "docker-compose.production.yml",
-                "--profile", "app", *args,
+                *(argument for profile in self.profiles for argument in ("--profile", profile)), *args,
             ],
             cwd=ROOT, env=env, input=input_data, capture_output=True, timeout=timeout,
         )
@@ -284,6 +285,7 @@ def smoke_journey(stack, client):
 
     return {
         "admin": admin, "auth": auth, "login": login, "qr_path": qr_path, "ws_url": ws_url,
+        "valet": valet, "guest": guest,
         "session_id": session_id, "session_path": path, "photo": photo, "photo_bytes": photo_bytes,
         "ticket_code": ticket["ticket_code"], "business_id": business,
     }

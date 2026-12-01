@@ -10,6 +10,7 @@ from app.api.v1 import (
     facilities,
     feedback,
     intelligence,
+    platform,
     sessions,
     valets,
 )
@@ -24,3 +25,4 @@ api_router.include_router(valets.router)
 api_router.include_router(feedback.router)
 api_router.include_router(analytics.router)
 api_router.include_router(intelligence.router)
+api_router.include_router(platform.router)

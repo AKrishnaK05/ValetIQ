@@ -1,138 +1,137 @@
-"""
-Production Transactional Outbox Relay Worker -> Apache Kafka (and Local NDJSON Spool).
+"""Bounded PostgreSQL outbox worker with per-record Kafka delivery receipts."""
 
-Supports both PostgreSQL (`--pg-dsn`, using FOR UPDATE SKIP LOCKED) and SQLite (`--sqlite-db`).
-"""
-
-from __future__ import annotations
-
-import argparse
-from datetime import datetime, timezone
 import json
 import os
-from pathlib import Path
-import sqlite3
-import time
+import signal
+from threading import Event
+from uuid import uuid4
 
-try:
-    import psycopg2  # type: ignore
-    import psycopg2.extras  # type: ignore
-except ImportError:
-    psycopg2 = None
+import psycopg
+from confluent_kafka import KafkaException, Producer
+from psycopg.rows import dict_row
 
-try:
-    from kafka import KafkaProducer  # type: ignore
-except ImportError:
-    KafkaProducer = None
+from data_engineering.event_contract import InvalidEvent, adapt_outbox, encode
+from data_engineering.platform_status import report
+
+BATCH_SIZE = 32
+LEASE_SECONDS = 60
+
+CLAIM = """
+WITH eligible AS (
+    SELECT o.event_id FROM outbox_events o
+    WHERE o.published_at IS NULL AND o.failed_at IS NULL
+      AND (o.claim_until IS NULL OR o.claim_until <= now())
+      AND (o.next_attempt_at IS NULL OR o.next_attempt_at <= now())
+      AND NOT EXISTS (
+          SELECT 1 FROM outbox_events prior
+          WHERE prior.aggregate_id = o.aggregate_id AND prior.published_at IS NULL
+            AND prior.failed_at IS NULL
+            AND (prior.created_at, prior.event_id) < (o.created_at, o.event_id)
+      )
+    ORDER BY o.created_at, o.event_id LIMIT %s FOR UPDATE OF o SKIP LOCKED
+)
+UPDATE outbox_events o SET claim_token = %s, claim_until = now() + make_interval(secs => %s)
+FROM eligible WHERE o.event_id = eligible.event_id
+RETURNING o.*
+"""
 
 
-def _deliver_rows(rows: list[dict], topic: str, bootstrap_servers: str | None, spool_dir: Path) -> list[str]:
-    producer = None
-    if bootstrap_servers and KafkaProducer is not None:
+def deliver(producer, topic, rows):
+    outcomes = {}
+    for row in rows:
+        event_id = row["event_id"]
         try:
-            producer = KafkaProducer(
-                bootstrap_servers=bootstrap_servers.split(","),
-                key_serializer=lambda k: k.encode("utf-8"),
-                value_serializer=lambda v: json.dumps(v).encode("utf-8"),
-                acks="all",
-            )
-        except Exception:
-            producer = None
+            event = adapt_outbox(row)
+        except InvalidEvent as exc:
+            outcomes[event_id] = ("invalid_" + str(exc), None)
+            continue
 
-    spool_dir.mkdir(parents=True, exist_ok=True)
-    spool_file = spool_dir / f"events_{datetime.now(timezone.utc).strftime('%Y%m%d_%H%M%S')}.jsonl"
+        def received(error, message, key=event_id):
+            if error is None:
+                outcomes[key] = (None, (message.topic(), message.partition(), message.offset()))
+            else:
+                outcomes[key] = ("kafka_delivery_failed", None)
 
-    published_ids = []
-    with spool_file.open("a", encoding="utf-8") as fh:
-        for row in rows:
-            payload = json.loads(row["payload"]) if isinstance(row["payload"], str) else row["payload"]
-            if producer is not None:
-                producer.send(topic, key=str(row["aggregate_id"]), value=payload)
-            fh.write(json.dumps(payload) + "\n")
-            published_ids.append(str(row["event_id"]))
-
-    if producer is not None:
-        producer.flush()
-        producer.close()
-    return published_ids
+        try:
+            producer.produce(topic, key=event["aggregate_id"].encode(), value=encode(event), on_delivery=received)
+        except (KafkaException, BufferError, ValueError):
+            outcomes[event_id] = ("kafka_enqueue_failed", None)
+    producer.flush(15)
+    return outcomes
 
 
-def publish_outbox_batch(
-    *,
-    pg_dsn: str | None = None,
-    sqlite_db: str = "backend/valetiq_dev.db",
-    topic: str = "valetiq.operations.events",
-    bootstrap_servers: str | None = None,
-    spool_dir: Path = Path("data/raw/stream_spool"),
-    batch_size: int = 200,
-) -> int:
-    if pg_dsn and psycopg2 is not None:
-        with psycopg2.connect(pg_dsn) as conn:
-            with conn.cursor(cursor_factory=psycopg2.extras.RealDictCursor) as cur:
-                cur.execute(
-                    """
-                    SELECT event_id, aggregate_id, event_type, payload
-                    FROM outbox_events
-                    WHERE published_at IS NULL
-                    ORDER BY created_at ASC
-                    LIMIT %s
-                    FOR UPDATE SKIP LOCKED
-                    """,
-                    (batch_size,),
-                )
-                rows = [dict(r) for r in cur.fetchall()]
-                if not rows:
-                    return 0
-                published_ids = _deliver_rows(rows, topic, bootstrap_servers, spool_dir)
-                now = datetime.now(timezone.utc)
-                cur.execute(
-                    "UPDATE outbox_events SET published_at = %s WHERE event_id = ANY(%s)",
-                    (now, published_ids),
-                )
-            conn.commit()
-            return len(published_ids)
-
-    conn = sqlite3.connect(sqlite_db)
-    conn.row_factory = sqlite3.Row
-    cur = conn.cursor()
-    rows = [
-        dict(r)
-        for r in cur.execute(
-            "SELECT event_id, aggregate_id, event_type, payload FROM outbox_events WHERE published_at IS NULL ORDER BY created_at ASC LIMIT ?",
-            (batch_size,),
-        ).fetchall()
-    ]
+def process_batch(connection, producer, topic):
+    token = str(uuid4())
+    with connection.transaction():
+        rows = connection.execute(CLAIM, (BATCH_SIZE, token, LEASE_SECONDS)).fetchall()
     if not rows:
-        conn.close()
-        return 0
-    published_ids = _deliver_rows(rows, topic, bootstrap_servers, spool_dir)
-    now_iso = datetime.now(timezone.utc).isoformat()
-    cur.executemany(
-        "UPDATE outbox_events SET published_at = ? WHERE event_id = ?",
-        [(now_iso, eid) for eid in published_ids],
-    )
-    conn.commit()
-    conn.close()
-    return len(published_ids)
+        return {}
+    outcomes = deliver(producer, topic, rows)
+    counts = {"acknowledged": 0, "retry": 0, "terminal": 0, "lease_lost": 0}
+    with connection.transaction():
+        for row in rows:
+            event_id = row["event_id"]
+            error, receipt = outcomes.get(event_id, ("kafka_ack_timeout", None))
+            if receipt:
+                result = connection.execute("""
+                    UPDATE outbox_events SET published_at=now(), kafka_topic=%s, kafka_partition=%s,
+                      kafka_offset=%s, delivery_error=NULL, claim_token=NULL, claim_until=NULL, next_attempt_at=NULL
+                    WHERE event_id=%s AND claim_token=%s
+                """, (*receipt, event_id, token))
+                outcome = "acknowledged"
+            else:
+                terminal = error.startswith("invalid_")
+                delay = min(300, 2 ** min(9, row["retry_count"] + 1))
+                result = connection.execute("""
+                    UPDATE outbox_events SET retry_count=retry_count+1, delivery_error=%s,
+                      failed_at=CASE WHEN %s THEN now() END,
+                      next_attempt_at=CASE WHEN NOT %s THEN now() + make_interval(secs => %s) END,
+                      claim_token=NULL, claim_until=NULL
+                    WHERE event_id=%s AND claim_token=%s
+                """, (error, terminal, terminal, delay, event_id, token))
+                outcome = "terminal" if terminal else "retry"
+            counts[outcome if result.rowcount else "lease_lost"] += 1
+    print(json.dumps({"component": "relay", **counts}), flush=True)
+    return counts
+
+
+def main():
+    stop = Event()
+    for signum in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(signum, lambda *_: stop.set())
+    producer = Producer({
+        "bootstrap.servers": os.environ["KAFKA_BOOTSTRAP_SERVERS"],
+        "acks": "all", "enable.idempotence": True, "message.timeout.ms": 12000,
+        "socket.connection.setup.timeout.ms": 5000, "request.timeout.ms": 5000,
+        "linger.ms": 10, "compression.type": "lz4", "message.max.bytes": 131072,
+        "log_level": 0,
+    })
+    topic = os.environ["KAFKA_EVENT_TOPIC"]
+    try:
+        while not stop.is_set():
+            try:
+                with psycopg.connect(os.environ["OUTBOX_PG_DSN"], row_factory=dict_row,
+                                     autocommit=True, connect_timeout=5) as connection:
+                    while not stop.is_set():
+                        counts = process_batch(connection, producer, topic)
+                        try:
+                            metadata = producer.list_topics(timeout=2)
+                            broker_topic = metadata.topics.get(topic)
+                            available = bool(broker_topic and not broker_topic.error and broker_topic.partitions
+                                             and all(partition.leader >= 0 for partition in broker_topic.partitions.values()))
+                        except KafkaException:
+                            available = False
+                        report("relay", status="healthy" if available and not counts.get("retry") else "degraded",
+                               kafka_available=available, batch=counts)
+                        if not counts:
+                            stop.wait(2)
+            except psycopg.Error as exc:
+                print(json.dumps({"component": "relay", "error": type(exc).__name__}), flush=True)
+                report("relay", status="degraded", kafka_available=None)
+                stop.wait(2)
+    finally:
+        report("relay", status="unavailable", kafka_available=None)
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="ValetIQ Production Outbox Relay Worker")
-    parser.add_argument("--pg-dsn", default=os.getenv("OUTBOX_PG_DSN", ""))
-    parser.add_argument("--sqlite-db", default="backend/valetiq_dev.db")
-    parser.add_argument("--bootstrap", default=os.getenv("KAFKA_BOOTSTRAP_SERVERS", ""))
-    parser.add_argument("--topic", default="valetiq.operations.events")
-    parser.add_argument("--once", action="store_true")
-    args = parser.parse_args()
-
-    while True:
-        cnt = publish_outbox_batch(
-            pg_dsn=args.pg_dsn or None,
-            sqlite_db=args.sqlite_db,
-            topic=args.topic,
-            bootstrap_servers=args.bootstrap or None,
-        )
-        print(f"[OutboxRelay] Published {cnt} events")
-        if args.once:
-            break
-        time.sleep(2)
+    main()

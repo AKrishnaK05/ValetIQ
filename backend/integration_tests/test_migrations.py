@@ -17,7 +17,7 @@ from app.database.schema_0003 import schema as phase2_schema
 from app.models import Business
 from app.models.enums import BusinessType
 
-HEAD = "0004_security_boundaries"
+HEAD = "0005_event_delivery"
 LEGACY_BASE = "0001_initial_schema"
 LEGACY_QR = "0002_qr_customer_web_app"
 

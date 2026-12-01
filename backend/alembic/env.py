@@ -36,7 +36,7 @@ def _run(connection: sa.Connection) -> None:
     with context.begin_transaction():
         context.run_migrations()
         if config.attributes.get("verify_schema"):
-            verify_schema(connection, phase3=True)
+            verify_schema(connection, phase4=True)
 
 
 async def _run_online() -> None:

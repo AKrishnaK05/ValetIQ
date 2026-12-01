@@ -6,6 +6,7 @@ from datetime import datetime, timezone
 import secrets
 import uuid
 from sqlalchemy import (
+    BigInteger,
     Boolean,
     DateTime,
     Enum as SAEnum,
@@ -246,6 +247,9 @@ class OutboxEvent(Base):
     __tablename__ = "outbox_events"
     __table_args__ = (
         Index("idx_outbox_unpub", "created_at", sqlite_where=text("published_at IS NULL"), postgresql_where=text("published_at IS NULL")),
+        Index("ix_outbox_aggregate_pending", "aggregate_id", "created_at", "event_id",
+              sqlite_where=text("published_at IS NULL AND failed_at IS NULL"),
+              postgresql_where=text("published_at IS NULL AND failed_at IS NULL")),
     )
 
     event_id: Mapped[str] = mapped_column(String(36), primary_key=True, default=_uuid_str)
@@ -256,3 +260,11 @@ class OutboxEvent(Base):
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), nullable=False, default=_utcnow)
     published_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     retry_count: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    claim_token: Mapped[str | None] = mapped_column(String(36))
+    claim_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    next_attempt_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    delivery_error: Mapped[str | None] = mapped_column(String(64))
+    failed_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True))
+    kafka_topic: Mapped[str | None] = mapped_column(String(249))
+    kafka_partition: Mapped[int | None] = mapped_column(Integer)
+    kafka_offset: Mapped[int | None] = mapped_column(BigInteger)

@@ -27,6 +27,12 @@
 !frontend/customer_web/src/**
 !infrastructure/docker/backend.Dockerfile
 !infrastructure/docker/admin_dashboard.Dockerfile
+!infrastructure/docker/streaming.Dockerfile
+!infrastructure/docker/spark-ivysettings.xml
+!data_engineering/
+!data_engineering/*.py
+!data_engineering/kafka/*.py
+!data_engineering/spark/*.py
 !infrastructure/docker/nginx.conf
 
 # Keep local files out even when they sit under an included source directory.

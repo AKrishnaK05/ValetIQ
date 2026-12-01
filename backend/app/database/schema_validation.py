@@ -125,11 +125,13 @@ def _verify_indexes(inspector, table: sa.Table, dialect: str, adopting: bool, is
             issues.append(f"{table.name}.{name}: index definition differs")
 
 
-def verify_schema(connection: sa.Connection, *, adopting: bool = False, phase3: bool = False) -> None:
+def verify_schema(connection: sa.Connection, *, adopting: bool = False, phase3: bool = False,
+                  phase4: bool = False) -> None:
     """Fail closed on drift. Only known additive QR differences can be repaired."""
     from app.database.schema_0004 import schema as phase3_schema
+    from app.database.schema_0005 import schema as phase4_schema
 
-    expected_schema = phase3_schema if phase3 else schema
+    expected_schema = phase4_schema if phase4 else phase3_schema if phase3 else schema
     inspector = sa.inspect(connection)
     dialect = connection.dialect.name
     reflected_tables = set(inspector.get_table_names()) - {VERSION_TABLE, LEGACY_VERSION_TABLE}

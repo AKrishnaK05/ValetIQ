@@ -1,0 +1,3 @@
+# ADR 0006 Single-writer streaming storage
+
+Phase 4 uses Spark Structured Streaming for Kafka consumption and a local SQLite store for Bronze, Silver and quarantine. Each micro-batch commits all three datasets in one transaction. Offset and event primary keys cover source retries and late replay without an event-time cutoff. This fits the local single-driver demonstration and permits deterministic reconciliation. The storage volume requires a local POSIX filesystem with file locking. A distributed deployment should move to independently reviewed partitioned analytical storage while retaining event and offset identity.

@@ -45,6 +45,8 @@ def generate_reviews_and_events(
     sessions_raw: list[dict],
     cfg: dict,
     rng: np.random.Generator,
+    *,
+    occurrence_by_id: dict | None = None,
 ) -> tuple[pd.DataFrame, pd.DataFrame, pd.DataFrame]:
     py_rng = random.Random(int(cfg["seed"]) + 202)
     review_rate = float(cfg["operations"]["review_response_rate"])
@@ -107,6 +109,8 @@ def generate_reviews_and_events(
             is_late = py_rng.random() < late_rate
             recorded_ts = ev_ts + py_rng.uniform(45.0, 240.0) if is_late else ev_ts
             ev_id = _uuid(py_rng)
+            if occurrence_by_id is not None:
+                occurrence_by_id[ev_id] = _iso(ev_ts)
             ev_row = {
                 "event_id": ev_id,
                 "session_id": s_id,

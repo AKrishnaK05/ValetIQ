@@ -16,6 +16,10 @@ import yaml
 
 # Allow running from repo root
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+
+from data_generation.event_export import normalize
+from data_engineering.event_contract import encode
 
 from generators.entities import (
     generate_businesses,
@@ -76,8 +80,9 @@ def main() -> None:
     print(f"[ValetIQ DataGen] Simulation ({len(sim_out['sessions_raw']):,} sessions) in {time.perf_counter() - t_sim:.2f}s", flush=True)
 
     t_rev = time.perf_counter()
+    occurrence_by_id = {}
     sessions_df, reviews_df, events_df = generate_reviews_and_events(
-        sim_out["sessions_raw"], cfg, rng
+        sim_out["sessions_raw"], cfg, rng, occurrence_by_id=occurrence_by_id
     )
     print(f"[ValetIQ DataGen] Reviews & {len(events_df):,} events in {time.perf_counter() - t_rev:.2f}s", flush=True)
 
@@ -114,6 +119,13 @@ def main() -> None:
     if not stats["validation_passed"]:
         print("VALIDATION ERRORS:", stats["errors"])
         sys.exit(1)
+    businesses_by_session = dict(zip(sessions_df["session_id"], sessions_df["business_id"]))
+    with (out_dir / "stream_events.v1.jsonl").open("wb") as output:
+        for row in events_df.to_dict("records"):
+            event = normalize(row, businesses_by_session[row["session_id"]],
+                              occurrence=occurrence_by_id.get(row["event_id"]))
+            if event is not None:
+                output.write(encode(event) + b"\n")
 
 
 if __name__ == "__main__":

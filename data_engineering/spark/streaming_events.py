@@ -1,112 +1,73 @@
-"""
-Spark Structured Streaming Pipeline for ValetIQ Operational Events.
-
-Supports:
-- Mode `kafka`: Reads from Kafka topic `valetiq.operations.events`
-- Mode `file_stream`: Reads micro-batch JSONL event files from `data/raw/stream_spool`
-Includes:
-- Event-time parsing + 10-minute watermark for late-arriving events
-- Exact deduplication on `event_id`
-- Schema validation (routes malformed events to DLQ)
-- 5-minute tumbling window operational event metrics
-"""
-
-from __future__ import annotations
-
+"""Kafka Structured Streaming with a transactional local analytical sink."""
 import argparse
+import json
+import os
+import signal
 from pathlib import Path
-from pyspark.sql import functions as F
-from pyspark.sql.types import (
-    BooleanType,
-    StringType,
-    StructField,
-    StructType,
-)
 
-from data_engineering.spark.spark_session import get_spark
+from pyspark.sql import SparkSession
 
-EVENT_SCHEMA = StructType(
-    [
-        StructField("event_id", StringType(), True),
-        StructField("session_id", StringType(), True),
-        StructField("event_type", StringType(), True),
-        StructField("event_timestamp", StringType(), True),
-        StructField("event_metadata", StringType(), True),
-        StructField("source_system", StringType(), True),
-        StructField("is_synthetic", BooleanType(), True),
-    ]
-)
+from data_engineering.platform_status import report
+from data_engineering.stream_store import record_batch
 
 
-def run_streaming_pipeline(
-    mode: str = "file_stream",
-    kafka_bootstrap: str = "localhost:9092",
-    topic: str = "valetiq.operations.events",
-    spool_dir: str = "data/raw/stream_spool",
-    checkpoint_dir: str = "data/raw/checkpoints/stream_events",
-    output_dir: str = "data/processed/stream_metrics",
-    once: bool = True,
-) -> None:
-    spark = get_spark("ValetIQ-StructuredStreaming")
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--mode", choices=["continuous", "available-now"], default="continuous")
+    args = parser.parse_args()
+    spark = (SparkSession.builder.appName("ValetIQ-Events").master("local[2]")
+             .config("spark.sql.session.timeZone", "UTC")
+             .config("spark.sql.shuffle.partitions", "3")
+             .config("spark.ui.enabled", "false").getOrCreate())
     spark.sparkContext.setLogLevel("WARN")
+    root = Path(os.environ.get("STREAM_DATA_DIR", "/stream"))
+    topic = os.environ["KAFKA_EVENT_TOPIC"]
+    source = (spark.readStream.format("kafka")
+              .option("kafka.bootstrap.servers", os.environ["KAFKA_BOOTSTRAP_SERVERS"])
+              .option("subscribe", topic).option("startingOffsets", "earliest")
+              .option("maxOffsetsPerTrigger", "1000").option("failOnDataLoss", "true")
+              .load().selectExpr("topic", "partition", "offset", "key", "value",
+                                 "concat(replace(CAST(timestamp AS STRING), ' ', 'T'), 'Z') AS kafka_timestamp"))
 
-    if mode == "kafka":
-        raw_df = (
-            spark.readStream.format("kafka")
-            .option("kafka.bootstrap.servers", kafka_bootstrap)
-            .option("subscribe", topic)
-            .option("startingOffsets", "earliest")
-            .load()
-            .selectExpr("CAST(value AS STRING) AS json_str")
-        )
-    else:
-        Path(spool_dir).mkdir(parents=True, exist_ok=True)
-        raw_df = spark.readStream.format("text").load(spool_dir).withColumnRenamed("value", "json_str")
+    def persist(frame, batch_id):
+        metrics = record_batch(root / "events.sqlite", frame.toLocalIterator())
+        print(json.dumps({"component": "spark", "batch_id": batch_id, **metrics}), flush=True)
+        nonlocal last_batch
+        last_batch = {"batch_id": batch_id, **metrics}
 
-    parsed = raw_df.select(F.from_json(F.col("json_str"), EVENT_SCHEMA).alias("e")).select("e.*")
+    last_batch = {}
+    writer = source.writeStream.foreachBatch(persist).option("checkpointLocation", str(root / "checkpoint"))
+    writer = (writer.trigger(availableNow=True) if args.mode == "available-now"
+              else writer.trigger(processingTime="5 seconds"))
+    stop = False
 
-    valid_events = (
-        parsed.filter(
-            F.col("event_id").isNotNull()
-            & F.col("session_id").isNotNull()
-            & F.col("event_type").isNotNull()
-            & F.col("event_timestamp").isNotNull()
-        )
-        .withColumn("event_ts", F.to_timestamp("event_timestamp"))
-        .filter(F.col("event_ts").isNotNull())
-        .withWatermark("event_ts", "10 minutes")
-        .dropDuplicates(["event_id"])
-    )
+    def request_stop(*_):
+        nonlocal stop
+        stop = True
 
-    windowed_counts = valid_events.groupBy(
-        F.window("event_ts", "5 minutes").alias("time_window"),
-        F.col("event_type"),
-    ).agg(F.count("*").alias("event_count"))
-
-    flat_metrics = windowed_counts.select(
-        F.col("time_window.start").alias("window_start"),
-        F.col("time_window.end").alias("window_end"),
-        F.col("event_type"),
-        F.col("event_count"),
-    )
-
-    writer = (
-        flat_metrics.writeStream.outputMode("append")
-        .format("parquet")
-        .option("path", output_dir)
-        .option("checkpointLocation", checkpoint_dir)
-    )
-    if once:
-        query = writer.trigger(availableNow=True).start()
-    else:
-        query = writer.trigger(processingTime="15 seconds").start()
-    query.awaitTermination()
-    spark.stop()
+    for signum in (signal.SIGINT, signal.SIGTERM):
+        signal.signal(signum, request_stop)
+    report("spark", status="starting")
+    query = writer.start()
+    try:
+        while not stop and not query.awaitTermination(2):
+            progress = query.lastProgress or {}
+            sources = progress.get("sources", [])
+            offsets = ({key: sources[0].get(key) for key in ("startOffset", "endOffset", "latestOffset")}
+                       if sources else {})
+            report("spark", status="healthy" if progress else "starting", batch=last_batch,
+                   offsets=offsets, query_status=query.status["message"],
+                   input_rows=progress.get("numInputRows"),
+                   processed_rows_per_second=progress.get("processedRowsPerSecond"))
+        report("spark", status="unavailable", batch=last_batch)
+    except Exception:
+        report("spark", status="unavailable", batch=last_batch, query_status="query_failed")
+        raise
+    finally:
+        if query.isActive:
+            query.stop()
+        spark.stop()
 
 
 if __name__ == "__main__":
-    parser = argparse.ArgumentParser(description="ValetIQ Spark Structured Streaming")
-    parser.add_argument("--mode", choices=["file_stream", "kafka"], default="file_stream")
-    parser.add_argument("--once", action="store_true", default=True)
-    args = parser.parse_args()
-    run_streaming_pipeline(mode=args.mode, once=args.once)
+    main()

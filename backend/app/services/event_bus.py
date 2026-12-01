@@ -11,6 +11,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 from app.core.redis_client import RedisError, get_redis
 from app.core.security_audit import request_id
 from app.models.operations import AuditLog, OutboxEvent
+from data_engineering.event_contract import make_event
 
 logger = logging.getLogger(__name__)
 
@@ -41,18 +42,13 @@ async def record_domain_event(
 ) -> OutboxEvent:
     now = datetime.now(timezone.utc)
     event_id = str(uuid.uuid4())
-    envelope = {
-        "event_id": event_id,
-        "event_type": event_type,
-        "event_version": "1.0",
-        "occurred_at": now.isoformat(),
-        "source_system": source_system,
-        "correlation_id": event_id,
-        "business_id": business_id,
-        "session_id": session_id,
-        "is_synthetic": False,
-        "payload": payload,
-    }
+    if aggregate_type != "valet_session" or session_id != aggregate_id or source_system != "valetiq-backend":
+        raise ValueError("invalid_operational_event_source")
+    envelope = make_event(
+        event_id=event_id, event_type=event_type, business_id=business_id,
+        aggregate_id=aggregate_id, event_timestamp=now.isoformat(),
+        recorded_at=now.isoformat(), payload=payload,
+    )
     ev = OutboxEvent(
         event_id=event_id,
         aggregate_type=aggregate_type,

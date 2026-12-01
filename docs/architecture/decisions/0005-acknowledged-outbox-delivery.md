@@ -1,0 +1,3 @@
+# ADR 0005 Broker receipts and fenced leases
+
+The relay uses short PostgreSQL claim and finalize transactions with a fenced lease. Kafka requests run between transactions and each successful callback supplies the offset evidence for publication. This keeps PostgreSQL available for customer traffic during Kafka outages. PostgreSQL owns retries, including expired claims. The old file spool is preserved as historical evidence. Existing publication timestamps without broker receipts are classified as uncertain and can be inspected or replayed privately. A broker-acknowledged event may recur if the worker cannot persist the receipt. Every producer and consumer carries the stable event UUID.

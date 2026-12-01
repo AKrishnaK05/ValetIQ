@@ -97,4 +97,4 @@ python -B infrastructure/testing/verify_operational_stack.py --recovery
 
 The optional `--chrome "<path-to-chrome>"` check covers browser navigation, reload, and rendered admin ticket details. Verify authenticated customer and valet workflows separately after the client cutover. The verifier generates a unique project name, one-use configuration, a loopback port, and synthetic identities. It creates dedicated test databases and volumes. Recovery exercises only that project. Its cleanup stops and removes its test containers and leaves volumes in place. Reports should contain status and aggregate test results only.
 
-The optional `streaming`, `data`, `airflow`, and `full` profiles remain separate development infrastructure. Validation of Compose syntax does not establish Kafka, Spark, Airflow, warehouse, or Power BI integration.
+Use the optional [event streaming profile](EVENT_STREAMING_STACK.md) to deploy Kafka, the outbox relay and Spark alongside the operational stack. The existing `data`, `airflow`, and `full` profiles remain development infrastructure for batch and warehouse work.

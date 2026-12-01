@@ -23,6 +23,7 @@ RUN python -m pip install --no-cache-dir -r backend/requirements-toolchain.txt \
     && python -m pip install --no-cache-dir -r backend/requirements.txt -r backend/requirements-inference.txt
 
 COPY backend/app /app/backend/app
+COPY data_engineering/__init__.py data_engineering/event_contract.py /app/data_engineering/
 COPY backend/alembic.ini /app/backend/
 COPY backend/alembic/env.py /app/backend/alembic/
 COPY backend/alembic/operational_versions /app/backend/alembic/operational_versions

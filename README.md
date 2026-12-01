@@ -117,3 +117,6 @@ Use Python 3.11, Node.js 20 with npm, and Flutter 3.41.1 for the Android demo. S
 | **Azbin** | UI/UX, Wireframes, Design Support |
 | **Nitin** | QA, Pytest & API Testing, Load Testing, Bug Tracking |
 | **Emad** | Literature Survey, Research, Data Dictionary, Documentation |
+## Phase 4 event streaming
+
+Operational PostgreSQL can deliver committed lifecycle events through an optional Kafka and Spark stack. See the [streaming deployment guide](docs/deployment/EVENT_STREAMING_STACK.md), [architecture and event inventory](docs/architecture/EVENT_STREAMING_ARCHITECTURE.md), and [Data Platform API contract](docs/api/PHASE_04_DATA_PLATFORM_CONTRACT.md).
