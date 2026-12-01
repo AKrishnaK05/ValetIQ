@@ -304,3 +304,98 @@ select:focus {
     padding: 20px 16px;
   }
 }
+
+/* ValetIQ Command Shell & Responsive Grids (Phase 2) */
+.viq-command-shell {
+  display: grid;
+  grid-template-columns: 256px 1fr;
+  min-height: 100vh;
+  background: var(--viq-bg-canvas, var(--bg));
+  color: var(--viq-text-primary, var(--text));
+  font-family: var(--viq-font-sans, Inter, system-ui, sans-serif);
+  overflow-x: clip;
+}
+
+.viq-command-shell.is-collapsed {
+  grid-template-columns: 72px 1fr;
+}
+
+.viq-sidebar {
+  position: sticky;
+  top: 0;
+  height: 100vh;
+  background: var(--viq-bg-sidebar, var(--viq-bg-surface, var(--panel)));
+  border-right: 1px solid var(--viq-border-subtle, var(--border));
+  padding: 16px 14px;
+  display: flex;
+  flex-direction: column;
+  overflow-y: auto;
+  overflow-x: hidden;
+  z-index: 30;
+}
+
+.viq-command-shell.is-collapsed .viq-sidebar {
+  padding: 16px 10px;
+}
+
+.viq-main-content {
+  padding: 24px 28px;
+  max-width: 1520px;
+  width: 100%;
+  min-width: 0;
+}
+
+.viq-mobile-nav {
+  display: none;
+}
+
+.viq-grid-main {
+  display: grid;
+  grid-template-columns: minmax(0, 1.4fr) minmax(0, 1fr);
+  gap: 16px;
+  align-items: start;
+}
+
+.viq-grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 16px;
+  align-items: start;
+}
+
+@media (max-width: 1024px) {
+  .viq-grid-main,
+  .viq-grid-2 {
+    grid-template-columns: minmax(0, 1fr);
+  }
+}
+
+@media (max-width: 767px) {
+  .viq-command-shell,
+  .viq-command-shell.is-collapsed {
+    grid-template-columns: 1fr;
+  }
+
+  .viq-sidebar {
+    display: none;
+  }
+
+  .viq-main-content {
+    padding: 16px 14px 76px;
+  }
+
+  .viq-mobile-nav {
+    display: flex;
+    position: fixed;
+    left: 0;
+    right: 0;
+    bottom: 0;
+    height: 60px;
+    background: var(--viq-bg-surface, var(--panel));
+    border-top: 1px solid var(--viq-border-subtle, var(--border));
+    z-index: 40;
+    align-items: center;
+    justify-content: space-around;
+    padding: 0 4px;
+  }
+}

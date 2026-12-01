@@ -8,7 +8,7 @@ const OPTIONS: { id: ThemePreference; label: string; Icon: LucideIcon }[] = [
   { id: 'system', label: 'System', Icon: Monitor },
 ];
 
-export const ThemeSwitcher: React.FC = () => {
+export const ThemeSwitcher: React.FC<{ compact?: boolean }> = ({ compact = false }) => {
   const { preference, setTheme } = useTheme();
 
   return (
@@ -32,14 +32,16 @@ export const ThemeSwitcher: React.FC = () => {
             type="button"
             aria-pressed={active}
             aria-label={`Switch to ${label} theme`}
+            title={`${label} theme`}
             onClick={() => setTheme(id)}
             style={{
               display: 'inline-flex',
               alignItems: 'center',
+              justifyContent: 'center',
               gap: 5,
-              padding: '5px 9px',
+              padding: compact ? '5px 7px' : '5px 9px',
               borderRadius: 'var(--viq-radius-sm)',
-              border: 'none',
+              border: active ? '1px solid var(--viq-border-subtle)' : '1px solid transparent',
               background: active ? 'var(--viq-bg-surface)' : 'transparent',
               color: active ? 'var(--viq-text-primary)' : 'var(--viq-text-secondary)',
               fontFamily: 'var(--viq-font-sans)',
@@ -49,7 +51,7 @@ export const ThemeSwitcher: React.FC = () => {
             }}
           >
             <Icon size={13} />
-            <span>{label}</span>
+            {!compact && <span>{label}</span>}
           </button>
         );
       })}

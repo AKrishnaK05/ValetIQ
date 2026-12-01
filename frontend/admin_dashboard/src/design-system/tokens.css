@@ -35,12 +35,13 @@
 :root,
 [data-viq-theme='dark'] {
   --viq-bg-canvas: #090B10;
-  --viq-bg-surface: #10131A;
-  --viq-bg-surface-2: #171B24;
-  --viq-bg-elevated: #1E2430;
+  --viq-bg-sidebar: #0D1017;
+  --viq-bg-surface: #121620;
+  --viq-bg-surface-2: #181D2A;
+  --viq-bg-elevated: #202737;
 
-  --viq-border-subtle: rgba(255, 255, 255, 0.09);
-  --viq-border-strong: rgba(255, 255, 255, 0.18);
+  --viq-border-subtle: rgba(255, 255, 255, 0.08);
+  --viq-border-strong: rgba(255, 255, 255, 0.15);
 
   --viq-text-primary: #F3F4F6;
   --viq-text-secondary: #A1A9B8;
@@ -76,9 +77,10 @@
 /* Nordic Enterprise (Command Light Theme) */
 [data-viq-theme='light'] {
   --viq-bg-canvas: #F8FAFC;
+  --viq-bg-sidebar: #FFFFFF;
   --viq-bg-surface: #FFFFFF;
   --viq-bg-surface-2: #F1F5F9;
-  --viq-bg-elevated: #E2E8F0;
+  --viq-bg-elevated: #FFFFFF;
 
   --viq-border-subtle: #E2E8F0;
   --viq-border-strong: #CBD5E1;

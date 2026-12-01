@@ -11,7 +11,7 @@ export interface ButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElemen
 
 const BTN_STYLES: Record<ButtonVariant, React.CSSProperties> = {
   primary: { background: 'var(--viq-accent)', color: 'var(--viq-on-accent)', borderColor: 'var(--viq-accent)' },
-  secondary: { background: 'var(--viq-bg-surface)', color: 'var(--viq-text-primary)', borderColor: 'var(--viq-border-strong)' },
+  secondary: { background: 'var(--viq-bg-surface)', color: 'var(--viq-text-primary)', borderColor: 'var(--viq-border-subtle)' },
   ghost: { background: 'transparent', color: 'var(--viq-text-secondary)', borderColor: 'transparent' },
   danger: { background: 'var(--viq-danger)', color: '#FFFFFF', borderColor: 'var(--viq-danger)' },
 };
@@ -527,21 +527,22 @@ export const ConnectivityBanner: React.FC<{
         alignItems: 'center',
         justifyContent: 'space-between',
         gap: 10,
-        padding: '10px 14px',
+        padding: '7px 12px',
         borderRadius: 'var(--viq-radius-md)',
-        background: 'var(--viq-warn-soft)',
-        border: '1px solid var(--viq-warn)',
-        color: 'var(--viq-warn-text)',
+        background: 'var(--viq-bg-surface)',
+        border: '1px solid var(--viq-border-subtle)',
+        borderLeft: '3px solid var(--viq-warn)',
+        color: 'var(--viq-text-secondary)',
         fontSize: 12.5,
-        fontWeight: 600,
+        fontWeight: 500,
       }}
     >
       <span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}>
-        <WifiOff size={15} aria-hidden="true" />
-        <span>Connection interrupted{staleLabel ? ` · ${staleLabel}` : ''}</span>
+        <WifiOff size={14} aria-hidden="true" style={{ color: 'var(--viq-warn-text)' }} />
+        <span>Live socket offline{staleLabel ? ` · ${staleLabel}` : ''}</span>
       </span>
       {onRetry && (
-        <Button size="sm" onClick={onRetry}>
+        <Button size="sm" variant="ghost" onClick={onRetry}>
           Retry
         </Button>
       )}
@@ -568,13 +569,22 @@ export const PageHeader: React.FC<{
   breadcrumbs?: string[];
   actions?: React.ReactNode;
 }> = ({ title, subtitle, breadcrumbs, actions }) => (
-  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 12, flexWrap: 'wrap', marginBottom: 18 }}>
+  <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-end', gap: 16, flexWrap: 'wrap', marginBottom: 20 }}>
     <div>
       {breadcrumbs && <Breadcrumb items={breadcrumbs} />}
-      <h1 style={{ margin: '4px 0 0', fontSize: 20, fontWeight: 700, letterSpacing: '-0.02em', color: 'var(--viq-text-primary)' }}>
+      <h1
+        style={{
+          margin: breadcrumbs ? '4px 0 0' : 0,
+          fontSize: 'clamp(22px, 2.1vw, 26px)',
+          lineHeight: 1.2,
+          fontWeight: 700,
+          letterSpacing: '-0.025em',
+          color: 'var(--viq-text-primary)',
+        }}
+      >
         {title}
       </h1>
-      {subtitle && <div style={{ fontSize: 12.5, color: 'var(--viq-text-secondary)', marginTop: 4 }}>{subtitle}</div>}
+      {subtitle && <div style={{ fontSize: 13.5, lineHeight: 1.45, color: 'var(--viq-text-secondary)', marginTop: 4 }}>{subtitle}</div>}
     </div>
     {actions && <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>{actions}</div>}
   </div>

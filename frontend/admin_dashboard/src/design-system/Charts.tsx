@@ -249,3 +249,214 @@ export const UtilizationGauge: React.FC<{
     </Surface>
   );
 };
+
+export interface CumulativeForecastHorizon {
+  horizonLabel: string;
+  value: number;
+}
+
+export interface CumulativeForecastChartProps {
+  title: string;
+  modelSource?: string;
+  unitLabel?: string;
+  horizons: CumulativeForecastHorizon[];
+  loading?: boolean;
+  error?: string | null;
+  onRetry?: () => void;
+}
+
+/**
+ * Scaled SVG cumulative horizon chart for ML demand predictions (+30m, +60m, +120m).
+ * Renders honest axis ticks, cumulative trajectory + columns, accessible tooltips,
+ * and a tabular toggle without fabricating intermediate points or confidence bands.
+ */
+export const CumulativeForecastChart: React.FC<CumulativeForecastChartProps> = ({
+  title,
+  modelSource,
+  unitLabel = 'requests',
+  horizons,
+  loading = false,
+  error = null,
+  onRetry,
+}) => {
+  const [showTable, setShowTable] = useState(false);
+  const [hoveredIdx, setHoveredIdx] = useState<number | null>(null);
+
+  if (loading) return <Surface><Skeleton height={210} /></Surface>;
+  if (error) return <ErrorState title={`${title} Unavailable`} message={error} onRetry={onRetry} />;
+  if (horizons.length === 0) {
+    return <EmptyState title={title} description="No demand forecast horizons returned by the prediction service." />;
+  }
+
+  const W = 520;
+  const H = 200;
+  const padL = 42;
+  const padR = 24;
+  const padT = 18;
+  const padB = 34;
+  const plotW = W - padL - padR;
+  const plotH = H - padT - padB;
+
+  const rawMax = Math.max(4, ...horizons.map((h) => h.value));
+  const yMax = Math.ceil(rawMax / 5) * 5;
+  const ticks = [0, Math.round(yMax * 0.5), yMax];
+  const yOf = (v: number) => padT + plotH - (v / yMax) * plotH;
+  const slotW = plotW / horizons.length;
+  const xCenter = (i: number) => padL + slotW * i + slotW / 2;
+
+  const linePts = horizons.map((h, i) => `${xCenter(i)},${yOf(h.value)}`).join(' ');
+
+  return (
+    <Surface>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'flex-start', gap: 10, flexWrap: 'wrap' }}>
+        <div>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+            <h2 style={{ margin: 0, fontSize: 15.5, fontWeight: 600, letterSpacing: '-0.01em' }}>{title}</h2>
+            <span
+              style={{
+                fontSize: 11,
+                fontWeight: 600,
+                padding: '2px 7px',
+                borderRadius: 'var(--viq-radius-pill)',
+                background: 'var(--viq-accent-soft)',
+                color: 'var(--viq-accent-text)',
+              }}
+            >
+              Cumulative Forecast
+            </span>
+          </div>
+          <div style={{ fontSize: 12, color: 'var(--viq-text-muted)', marginTop: 3 }}>
+            {modelSource ? `Model: ${modelSource} · ` : ''}Cumulative expected {unitLabel} from now
+          </div>
+        </div>
+        <Button size="sm" variant="ghost" onClick={() => setShowTable((s) => !s)}>
+          {showTable ? 'Chart' : 'Table'}
+        </Button>
+      </div>
+
+      {showTable ? (
+        <div style={{ overflowX: 'auto', marginTop: 12 }}>
+          <table style={{ width: '100%', borderCollapse: 'collapse', fontSize: 12.5 }}>
+            <thead>
+              <tr style={{ borderBottom: '1px solid var(--viq-border-subtle)', color: 'var(--viq-text-secondary)' }}>
+                <th scope="col" style={{ textAlign: 'left', padding: '6px 8px' }}>Horizon</th>
+                <th scope="col" style={{ textAlign: 'right', padding: '6px 8px' }}>Cumulative ({unitLabel})</th>
+              </tr>
+            </thead>
+            <tbody>
+              {horizons.map((h) => (
+                <tr key={h.horizonLabel} style={{ borderBottom: '1px solid var(--viq-border-subtle)' }}>
+                  <td style={{ padding: '7px 8px' }}>{h.horizonLabel}</td>
+                  <td className="viq-tabular" style={{ textAlign: 'right', padding: '7px 8px', fontWeight: 600 }}>
+                    {h.value}
+                  </td>
+                </tr>
+              ))}
+            </tbody>
+          </table>
+        </div>
+      ) : (
+        <div style={{ position: 'relative', marginTop: 12 }}>
+          <svg
+            viewBox={`0 0 ${W} ${H}`}
+            style={{ width: '100%', height: 'auto', display: 'block' }}
+            role="img"
+            aria-label={`${title} cumulative forecast chart in ${unitLabel}`}
+          >
+            {ticks.map((t) => {
+              const y = yOf(t);
+              return (
+                <g key={t}>
+                  <line x1={padL} y1={y} x2={W - padR} y2={y} stroke="var(--viq-border-subtle)" strokeDasharray={t === 0 ? undefined : '3 3'} />
+                  <text
+                    x={padL - 8}
+                    y={y + 4}
+                    textAnchor="end"
+                    fontSize="11"
+                    fill="var(--viq-text-muted)"
+                    style={{ fontVariantNumeric: 'tabular-nums' }}
+                  >
+                    {t}
+                  </text>
+                </g>
+              );
+            })}
+
+            <polyline
+              fill="none"
+              stroke="var(--viq-chart-forecast)"
+              strokeWidth="2"
+              strokeDasharray="4 3"
+              points={linePts}
+            />
+
+            {horizons.map((h, i) => {
+              const cx = xCenter(i);
+              const barW = Math.min(54, slotW * 0.42);
+              const barY = yOf(h.value);
+              const barH = Math.max(2, padT + plotH - barY);
+              const active = hoveredIdx === i;
+              return (
+                <g
+                  key={h.horizonLabel}
+                  tabIndex={0}
+                  role="button"
+                  aria-label={`${h.horizonLabel}: ${h.value} cumulative ${unitLabel}`}
+                  style={{ cursor: 'pointer', outline: 'none' }}
+                  onMouseEnter={() => setHoveredIdx(i)}
+                  onMouseLeave={() => setHoveredIdx(null)}
+                  onFocus={() => setHoveredIdx(i)}
+                  onBlur={() => setHoveredIdx(null)}
+                >
+                  <rect
+                    x={cx - barW / 2}
+                    y={barY}
+                    width={barW}
+                    height={barH}
+                    rx={6}
+                    fill={active ? 'var(--viq-accent)' : 'var(--viq-chart-forecast)'}
+                    fillOpacity={active ? 0.92 : 0.72}
+                  />
+                  <circle cx={cx} cy={barY} r={active ? 5.5 : 4} fill="var(--viq-bg-surface)" stroke="var(--viq-chart-forecast)" strokeWidth={2} />
+                  <text
+                    x={cx}
+                    y={barY - 8}
+                    textAnchor="middle"
+                    fontSize="11.5"
+                    fontWeight="600"
+                    fill="var(--viq-text-primary)"
+                    style={{ fontVariantNumeric: 'tabular-nums' }}
+                  >
+                    {h.value}
+                  </text>
+                  <text x={cx} y={H - 10} textAnchor="middle" fontSize="11.5" fill="var(--viq-text-secondary)">
+                    {h.horizonLabel}
+                  </text>
+                </g>
+              );
+            })}
+          </svg>
+          {hoveredIdx !== null && horizons[hoveredIdx] && (
+            <div
+              role="status"
+              style={{
+                position: 'absolute',
+                top: 4,
+                right: 6,
+                background: 'var(--viq-bg-elevated)',
+                border: '1px solid var(--viq-border-strong)',
+                borderRadius: 'var(--viq-radius-md)',
+                padding: '5px 10px',
+                fontSize: 12,
+                color: 'var(--viq-text-primary)',
+                boxShadow: 'var(--viq-shadow-elev)',
+              }}
+            >
+              <strong>{horizons[hoveredIdx].horizonLabel}</strong>: {horizons[hoveredIdx].value} cumulative {unitLabel}
+            </div>
+          )}
+        </div>
+      )}
+    </Surface>
+  );
+};
