@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { api } from './api';
+import { api, CommandApiError, notifyCommandLogout } from './api';
 import { ThemeProvider } from './design-system';
 import { LoginView } from './features/auth/LoginView';
 import { FacilitiesPage } from './features/facilities/FacilitiesPage';
@@ -69,13 +69,37 @@ export function CommandAppContent() {
     return () => window.clearTimeout(timer);
   }, [toast]);
 
-  const handleLogout = useCallback((expired = false) => {
-    localStorage.removeItem(AUTH_STORAGE_KEY);
-    setAuth(null);
-    setSelectedBizId('');
-    setInspectedSessionId(null);
-    setSessionExpired(expired);
-  }, []);
+  const handleLogout = useCallback(
+    (expired = false) => {
+      const currentToken = auth?.access_token;
+      notifyCommandLogout();
+      localStorage.removeItem(AUTH_STORAGE_KEY);
+      setAuth(null);
+      setSelectedBizId('');
+      setInspectedSessionId(null);
+      setSessionExpired(expired);
+      if (!expired && currentToken) {
+        void api.logout(currentToken).catch(() => {
+          // Local credentials already cleared regardless of network ambiguity
+        });
+      }
+    },
+    [auth?.access_token]
+  );
+
+  useEffect(() => {
+    if (!auth?.access_token) return;
+    let active = true;
+    api.getMe(auth.access_token).catch((err) => {
+      if (!active) return;
+      if (err instanceof CommandApiError && (err.status === 401 || err.status === 403)) {
+        handleLogout(true);
+      }
+    });
+    return () => {
+      active = false;
+    };
+  }, [auth?.access_token]); // eslint-disable-line react-hooks/exhaustive-deps
 
   useEffect(() => {
     const onExpired = () => handleLogout(true);
@@ -110,6 +134,7 @@ export function CommandAppContent() {
     token: auth?.access_token || null,
     businessId: selectedBizId,
     onSyncTrigger: () => refreshRef.current(),
+    onAuthExpired: () => handleLogout(true),
   });
 
   const data = useCommandData(
@@ -151,6 +176,8 @@ export function CommandAppContent() {
     [data.sessions.data]
   );
 
+  const walkInIdemRef = useRef<{ signature: string; key: string } | null>(null);
+
   const handleCreateWalkIn = async (payload: {
     registration_number: string;
     vehicle_model: string;
@@ -161,12 +188,31 @@ export function CommandAppContent() {
     customer_phone?: string;
   }) => {
     if (!auth) return;
-    await api.createSession(auth.access_token, {
-      ...payload,
-      business_id: selectedBizId,
-    });
-    showToast(`Created walk-in ticket for ${payload.registration_number}`);
-    void data.refreshAll();
+    const signature = JSON.stringify({ ...payload, business_id: selectedBizId });
+    if (!walkInIdemRef.current || walkInIdemRef.current.signature !== signature) {
+      walkInIdemRef.current = {
+        signature,
+        key: typeof crypto !== 'undefined' && crypto.randomUUID ? crypto.randomUUID() : `viq-${Date.now()}`,
+      };
+    }
+    try {
+      await api.createSession(
+        auth.access_token,
+        {
+          ...payload,
+          business_id: selectedBizId,
+        },
+        walkInIdemRef.current.key
+      );
+      walkInIdemRef.current = null;
+      showToast(`Created walk-in ticket for ${payload.registration_number}`);
+      void data.refreshAll();
+    } catch (err) {
+      if (err instanceof CommandApiError && !err.isTransient) {
+        walkInIdemRef.current = null;
+      }
+      throw err;
+    }
   };
 
   const handleRetrieve = async (session: ValetSessionItem) => {
@@ -334,9 +380,9 @@ export function CommandAppContent() {
         {activeRoute === 'venue-settings' && (
           <VenueSettingsPage
             business={selectedBiz}
-            onUpdateAdminPin={async (pin) => {
+            onUpdateAdminPin={async (pin, reason, currentPin) => {
               if (!selectedBizId) return;
-              await api.setAdminPin(auth.access_token, selectedBizId, pin);
+              await api.setAdminPin(auth.access_token, selectedBizId, pin, reason, currentPin);
               showToast('Admin override PIN updated');
             }}
           />
@@ -348,6 +394,7 @@ export function CommandAppContent() {
       </CommandShell>
 
       <SessionDrawer
+        token={auth.access_token}
         session={inspectedSession}
         open={Boolean(inspectedSession)}
         onOpenChange={(open) => {

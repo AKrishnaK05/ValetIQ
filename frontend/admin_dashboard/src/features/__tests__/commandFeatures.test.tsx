@@ -5,7 +5,8 @@ import { ThemeProvider } from '../../design-system';
 import { LoginView } from '../auth/LoginView';
 import { OverviewPage } from '../overview/OverviewPage';
 import { LiveOpsPage } from '../live-ops/LiveOpsPage';
-import { QrSettingsPage } from '../settings/SettingsPages';
+import { QrSettingsPage, VenueSettingsPage } from '../settings/SettingsPages';
+import { PrivateInspectionMedia } from '../sessions/PrivateInspectionMedia';
 import { useCommandData } from '../../hooks/useCommandData';
 import { api } from '../../api';
 import type { AuthUser, BusinessItem, ValetSessionItem } from '../../types';
@@ -239,5 +240,40 @@ describe('ValetIQ Command Features', () => {
     resolveBiz1Sessions([{ ...SAMPLE_SESSION, business_id: 'b-1', ticket_code: 'VIQ-STALE-B1' }]);
     await new Promise((r) => setTimeout(r, 30));
     expect(screen.getByTestId('tickets').textContent).toBe('VIQ-B2');
+  });
+
+  it('PrivateInspectionMedia fetches photos with bearer token and revokes object URLs on unmount', async () => {
+    const createSpy = vi.spyOn(URL, 'createObjectURL').mockReturnValue('blob:mock-photo-1');
+    const revokeSpy = vi.spyOn(URL, 'revokeObjectURL').mockImplementation(() => {});
+    vi.spyOn(api, 'fetchPrivateMediaBlobUrl').mockResolvedValue('blob:mock-photo-1');
+
+    const { unmount } = render(
+      <ThemeProvider>
+        <PrivateInspectionMedia token="staff-bearer" photoUrls={['/api/v1/sessions/s-1/photos/abc.png']} />
+      </ThemeProvider>
+    );
+
+    const img = (await screen.findByAltText(/Vehicle inspection photo 1/i)) as HTMLImageElement;
+    expect(img.getAttribute('src')).toBe('blob:mock-photo-1');
+    unmount();
+    expect(revokeSpy).toHaveBeenCalledWith('blob:mock-photo-1');
+    createSpy.mockRestore();
+  });
+
+  it('VenueSettingsPage requires audit reason for Admin PIN rotation and clears PIN inputs', async () => {
+    const onUpdateAdminPin = vi.fn().mockResolvedValue(undefined);
+    render(
+      <ThemeProvider>
+        <VenueSettingsPage business={SAMPLE_BUSINESSES[0]} onUpdateAdminPin={onUpdateAdminPin} />
+      </ThemeProvider>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /Update Admin Override PIN/i }));
+    fireEvent.change(screen.getByLabelText(/Current PIN/i), { target: { value: '1234' } });
+    fireEvent.change(screen.getByLabelText(/New Admin Override PIN/i), { target: { value: '5678' } });
+    fireEvent.change(screen.getByLabelText(/Mandatory Audit Reason/i), { target: { value: 'Quarterly rotation' } });
+    fireEvent.click(screen.getByRole('button', { name: /Save PIN/i }));
+
+    await waitFor(() => expect(onUpdateAdminPin).toHaveBeenCalledWith('5678', 'Quarterly rotation', '1234'));
   });
 });

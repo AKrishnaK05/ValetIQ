@@ -109,7 +109,7 @@ export const LiveOpsPage: React.FC<LiveOpsPageProps> = ({
             {s.session_status === 'PARKED' && (
               <Button size="sm" variant="primary" onClick={() => onRetrieve(s)}>Fetch Car</Button>
             )}
-            {['RETRIEVAL_REQUESTED', 'RETRIEVAL_ASSIGNED', 'RETRIEVING'].includes(s.session_status) && (
+            {s.session_status === 'RETRIEVING' && (
               <Button size="sm" onClick={() => onMarkReady(s)}>Mark Ready</Button>
             )}
           </div>

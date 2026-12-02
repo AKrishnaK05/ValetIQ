@@ -48,6 +48,7 @@ export interface ValetSessionItem {
   estimated_retrieval_eta_sec: number | null;
   total_parking_duration_sec: number | null;
   total_retrieval_time_sec: number | null;
+  inspection_photo_urls?: string[];
   parking_location: {
     facility_id: string;
     facility_name: string;

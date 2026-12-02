@@ -26,6 +26,9 @@ class _ValetHomeScreenState extends State<ValetHomeScreen> {
   bool _loading = true;
   WebSocketChannel? _ws;
   Timer? _gpsTimer;
+  Timer? _wsRetryTimer;
+  int _wsAttempt = 0;
+  bool _disposed = false;
 
   @override
   void initState() {
@@ -36,19 +39,51 @@ class _ValetHomeScreenState extends State<ValetHomeScreen> {
 
   @override
   void dispose() {
+    _disposed = true;
+    _wsRetryTimer?.cancel();
     _ws?.sink.close();
     _gpsTimer?.cancel();
     super.dispose();
   }
 
-  void _connectWs() {
+  Future<void> _connectWs() async {
+    if (_disposed) return;
     try {
-      _ws = WebSocketChannel.connect(Uri.parse(widget.api.wsUrl));
+      final ticket = await widget.api.createWsTicket();
+      if (_disposed) return;
+      _ws = WebSocketChannel.connect(
+        widget.api.wsEndpointUri,
+        protocols: [ticket.protocol, ticket.ticket],
+      );
+      _wsAttempt = 0;
       _ws!.stream.listen(
         (_) => _loadData(),
-        onError: (_) {},
+        onDone: _scheduleWsReconnect,
+        onError: (_) => _scheduleWsReconnect(),
       );
-    } catch (_) {}
+    } on ValetApiException catch (e) {
+      if (e.isUnauthorized && mounted) {
+        await widget.api.logout();
+        widget.onLogout();
+        return;
+      }
+      _scheduleWsReconnect();
+    } catch (_) {
+      _scheduleWsReconnect();
+    }
+  }
+
+  void _scheduleWsReconnect() {
+    if (_disposed) return;
+    _wsRetryTimer?.cancel();
+    final delaySec = (1 << _wsAttempt).clamp(1, 30);
+    _wsAttempt += 1;
+    _wsRetryTimer = Timer(Duration(seconds: delaySec), () {
+      if (!_disposed) {
+        _loadData();
+        _connectWs();
+      }
+    });
   }
 
   void _syncGpsLoop(bool gpsActive) {

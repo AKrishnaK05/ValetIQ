@@ -60,9 +60,7 @@ export const WorkforcePage: React.FC<{
           header: 'Active-Transit GPS',
           render: (v) =>
             v.gps_tracking_active ? (
-              <Badge tone="ok">
-                {v.current_lat != null ? `${v.current_lat.toFixed(4)}, ${v.current_lng?.toFixed(4)}` : 'Armed (Active Trip)'}
-              </Badge>
+              <Badge tone="ok">Active Transit (GPS Armed)</Badge>
             ) : (
               <Badge tone="neutral">Paused (At Rest)</Badge>
             ),

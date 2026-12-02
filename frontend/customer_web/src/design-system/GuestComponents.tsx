@@ -83,7 +83,14 @@ export const DigitalValetPass: React.FC<{
     </div>
     <div
       className="viq-tabular"
-      style={{ fontSize: 32, fontWeight: 800, letterSpacing: '0.06em', color: 'var(--viq-guest-accent)', margin: '6px 0' }}
+      style={{
+        fontSize: 'clamp(18px, 5vw, 28px)',
+        fontWeight: 800,
+        letterSpacing: '0.03em',
+        overflowWrap: 'anywhere',
+        color: 'var(--viq-guest-accent)',
+        margin: '6px 0',
+      }}
     >
       {ticketCode}
     </div>
@@ -153,8 +160,7 @@ export const GuestLifecycleProgress: React.FC<{
 
 export const GuestEtaRange: React.FC<{ etaSec: number | null }> = ({ etaSec }) => {
   if (etaSec === null || etaSec === undefined) return null;
-  const minMins = Math.max(1, Math.floor(etaSec / 60));
-  const maxMins = minMins + 2;
+  const mins = Math.max(1, Math.round(etaSec / 60));
   return (
     <span
       className="viq-tabular"
@@ -168,7 +174,7 @@ export const GuestEtaRange: React.FC<{ etaSec: number | null }> = ({ etaSec }) =
       }}
     >
       <Clock size={14} aria-hidden="true" />
-      <span>Est. {minMins}–{maxMins} min</span>
+      <span>Est. ~{mins} min</span>
     </span>
   );
 };
@@ -202,53 +208,71 @@ export const GuestOtpCard: React.FC<{
   otpCode: string;
   attemptsRemaining: number;
   locked: boolean;
-}> = ({ otpCode, attemptsRemaining, locked }) => (
-  <div
-    style={{
-      background: 'var(--viq-guest-surface)',
-      border: '1px solid var(--viq-guest-accent)',
-      borderRadius: 16,
-      padding: 16,
-    }}
-  >
-    <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--viq-guest-accent)', fontSize: 12, fontWeight: 700 }}>
-      <ShieldCheck size={16} aria-hidden="true" />
-      <span>SECURE HANDOVER CODE</span>
-    </div>
+  expiresAt?: string | null;
+}> = ({ otpCode, attemptsRemaining, locked, expiresAt }) => {
+  const isExpired = expiresAt ? new Date(expiresAt).getTime() <= Date.now() : false;
+  const expiryLabel = expiresAt
+    ? new Date(expiresAt).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+    : null;
+
+  return (
     <div
-      className="viq-tabular"
       style={{
-        display: 'grid',
-        gridTemplateColumns: 'repeat(6, 1fr)',
-        gap: 6,
-        margin: '12px 0',
+        background: 'var(--viq-guest-surface)',
+        border: `1px solid ${locked || isExpired ? 'var(--viq-guest-warn-border)' : 'var(--viq-guest-accent)'}`,
+        borderRadius: 16,
+        padding: 16,
       }}
     >
-      {otpCode.slice(0, 6).split('').map((digit, i) => (
-        <div
-          key={i}
-          style={{
-            padding: '10px 0',
-            textAlign: 'center',
-            borderRadius: 8,
-            border: '1px solid var(--viq-guest-accent)',
-            background: 'var(--viq-guest-surface-2)',
-            fontSize: 20,
-            fontWeight: 800,
-            color: 'var(--viq-guest-accent)',
-          }}
-        >
-          {digit}
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
+        <div style={{ display: 'flex', alignItems: 'center', gap: 6, color: 'var(--viq-guest-accent)', fontSize: 12, fontWeight: 700 }}>
+          <ShieldCheck size={16} aria-hidden="true" />
+          <span>SECURE HANDOVER CODE</span>
         </div>
-      ))}
+        {expiryLabel && (
+          <span className="viq-tabular" style={{ fontSize: 11.5, color: isExpired ? 'var(--viq-guest-warn-text)' : 'var(--viq-guest-muted)', fontWeight: 600 }}>
+            {isExpired ? `Expired at ${expiryLabel}` : `Valid until ${expiryLabel}`}
+          </span>
+        )}
+      </div>
+      <div
+        className="viq-tabular"
+        aria-label={`Handover code ${otpCode.slice(0, 6).split('').join(' ')}`}
+        style={{
+          display: 'grid',
+          gridTemplateColumns: 'repeat(6, 1fr)',
+          gap: 6,
+          margin: '12px 0',
+        }}
+      >
+        {otpCode.slice(0, 6).split('').map((digit, i) => (
+          <div
+            key={i}
+            style={{
+              padding: '10px 0',
+              textAlign: 'center',
+              borderRadius: 8,
+              border: '1px solid var(--viq-guest-accent)',
+              background: 'var(--viq-guest-surface-2)',
+              fontSize: 20,
+              fontWeight: 800,
+              color: 'var(--viq-guest-accent)',
+            }}
+          >
+            {digit}
+          </div>
+        ))}
+      </div>
+      <p style={{ margin: 0, fontSize: 12.5, lineHeight: 1.45, color: 'var(--viq-guest-muted)' }}>
+        {locked
+          ? 'Verification locked after maximum attempts. Please ask the valet supervisor for Admin PIN override.'
+          : isExpired
+          ? 'This handover code has expired. Refresh below or ask your valet staff to issue a new code.'
+          : `Show this code to your valet staff (${attemptsRemaining} attempts remaining). Physical handover completes only upon staff verification.`}
+      </p>
     </div>
-    <p style={{ margin: 0, fontSize: 12, color: 'var(--viq-guest-muted)' }}>
-      {locked
-        ? 'Verification locked after maximum attempts. Please ask the valet supervisor for Admin PIN override.'
-        : `Show this code to your valet staff (${attemptsRemaining} attempts remaining). Physical handover completes only upon staff verification.`}
-    </p>
-  </div>
-);
+  );
+};
 
 export interface GuestFeedbackValues {
   overallRating: number;

@@ -257,13 +257,16 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
           children: [
             const Text('Secure OTP Handover', style: TextStyle(fontSize: 16, fontWeight: FontWeight.bold)),
             const SizedBox(height: 8),
-            const Text('Enter the 6-digit OTP shown on the customer’s WhatsApp:', style: TextStyle(color: Colors.white70)),
+            const Text(
+              'Enter the 6-digit handover code shown on the guest’s ValetIQ pass:',
+              style: TextStyle(color: Colors.white70),
+            ),
             const SizedBox(height: 12),
             TextField(
               controller: _otpCtrl,
               keyboardType: TextInputType.number,
               maxLength: 6,
-              decoration: const InputDecoration(labelText: 'Customer OTP', border: OutlineInputBorder()),
+              decoration: const InputDecoration(labelText: 'Customer Handover Code', border: OutlineInputBorder()),
             ),
             const SizedBox(height: 10),
             FilledButton(
@@ -273,7 +276,17 @@ class _TaskDetailScreenState extends State<TaskDetailScreen> {
                         await widget.api.verifyHandoverOtp(sessionId, _otpCtrl.text.trim());
                         _showMsg('Handover verified & slot released!');
                       }),
-              child: const Text('Verify OTP & Complete Handover'),
+              child: const Text('Verify Code & Complete Handover'),
+            ),
+            const SizedBox(height: 8),
+            OutlinedButton(
+              onPressed: _submitting
+                  ? null
+                  : () => _runAction(() async {
+                        await widget.api.regenerateHandoverCode(sessionId);
+                        _showMsg('New handover code issued for guest pass.');
+                      }),
+              child: const Text('Regenerate Handover Code'),
             ),
           ],
         ),

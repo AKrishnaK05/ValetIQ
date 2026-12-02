@@ -2,6 +2,7 @@ import React from 'react';
 import {
   Badge,
   BarComparisonChart,
+  CumulativeForecastChart,
   EmptyState,
   ErrorState,
   KpiBand,
@@ -21,22 +22,23 @@ export const IntelligencePage: React.FC<{
       title="ML Intelligence & Optimization"
       subtitle="Live demand inference paired with clearly separated synthetic benchmark baselines"
     />
-    {forecast.loading ? (
-      <Surface><Skeleton height={140} /></Surface>
-    ) : forecast.error || !forecast.data ? (
-      <ErrorState title="ML Forecast Service Unavailable" message={forecast.error || 'No response from /ml/predict/demand'} onRetry={onRetry} />
-    ) : (
-      <BarComparisonChart
-        title="Live Operational Demand Forecast"
-        subtitle={`Source: ${forecast.data.model_source} (/api/v1/ml/predict/demand)`}
-        unitLabel="requests"
-        items={[
-          { label: 'Next 30 minutes', value: forecast.data.expected_30m, tone: 'accent' },
-          { label: 'Next 60 minutes', value: forecast.data.expected_60m, tone: 'accent' },
-          { label: 'Next 120 minutes', value: forecast.data.expected_120m, tone: 'ok' },
-        ]}
-      />
-    )}
+    <CumulativeForecastChart
+      title="Live Operational Demand Forecast"
+      modelSource={forecast.data?.model_source}
+      unitLabel="requests"
+      loading={forecast.loading}
+      error={forecast.error}
+      onRetry={onRetry}
+      horizons={
+        forecast.data
+          ? [
+              { horizonLabel: '+30 min', value: forecast.data.expected_30m },
+              { horizonLabel: '+60 min', value: forecast.data.expected_60m },
+              { horizonLabel: '+120 min', value: forecast.data.expected_120m },
+            ]
+          : []
+      }
+    />
 
     <Surface>
       <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>

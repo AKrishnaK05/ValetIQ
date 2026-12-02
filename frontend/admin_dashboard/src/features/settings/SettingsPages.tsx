@@ -103,11 +103,14 @@ export const QrSettingsPage: React.FC<{
 
 export const VenueSettingsPage: React.FC<{
   business: BusinessItem | undefined;
-  onUpdateAdminPin: (pin: string) => Promise<void>;
+  onUpdateAdminPin: (pin: string, reason: string, currentPin?: string) => Promise<void>;
 }> = ({ business, onUpdateAdminPin }) => {
   const [pinOpen, setPinOpen] = useState(false);
+  const [currentPin, setCurrentPin] = useState('');
   const [newPin, setNewPin] = useState('');
+  const [reason, setReason] = useState('');
   const [saving, setSaving] = useState(false);
+  const [pinError, setPinError] = useState<string | null>(null);
 
   return (
     <div style={{ display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -121,26 +124,70 @@ export const VenueSettingsPage: React.FC<{
           Address: {business?.address || '—'}
         </div>
         <div style={{ marginTop: 16 }}>
-          <Button variant="primary" onClick={() => setPinOpen(true)}>Update Admin Override PIN</Button>
+          <Button variant="primary" onClick={() => { setPinError(null); setPinOpen(true); }}>
+            Update Admin Override PIN
+          </Button>
         </div>
       </Surface>
 
-      <Dialog open={pinOpen} onOpenChange={setPinOpen} title="Update Admin Override PIN" description="Used for emergency desk handover when guest OTP cannot be verified (4–12 characters).">
+      <Dialog
+        open={pinOpen}
+        onOpenChange={(open) => {
+          setPinOpen(open);
+          if (!open) {
+            setCurrentPin('');
+            setNewPin('');
+            setReason('');
+            setPinError(null);
+          }
+        }}
+        title="Update Admin Override PIN"
+        description="Used for emergency desk handover when guest OTP cannot be verified (4–12 characters)."
+      >
         <form
           onSubmit={async (e) => {
             e.preventDefault();
+            setPinError(null);
             setSaving(true);
             try {
-              await onUpdateAdminPin(newPin);
+              await onUpdateAdminPin(newPin, reason.trim(), currentPin || undefined);
+              setCurrentPin('');
               setNewPin('');
+              setReason('');
               setPinOpen(false);
+            } catch (err) {
+              setPinError(err instanceof Error ? err.message : 'Unable to update Admin Override PIN');
             } finally {
               setSaving(false);
             }
           }}
           style={{ display: 'flex', flexDirection: 'column', gap: 12 }}
         >
-          <Input label="New Admin Override PIN *" type="password" value={newPin} onChange={(e) => setNewPin(e.target.value)} required minLength={4} maxLength={12} />
+          {pinError && <ErrorState message={pinError} />}
+          <Input
+            label="Current PIN (required when rotating existing PIN)"
+            type="password"
+            value={currentPin}
+            onChange={(e) => setCurrentPin(e.target.value)}
+            maxLength={12}
+          />
+          <Input
+            label="New Admin Override PIN *"
+            type="password"
+            value={newPin}
+            onChange={(e) => setNewPin(e.target.value)}
+            required
+            minLength={4}
+            maxLength={12}
+          />
+          <Input
+            label="Mandatory Audit Reason *"
+            value={reason}
+            onChange={(e) => setReason(e.target.value)}
+            required
+            minLength={3}
+            placeholder="Approved credential rotation"
+          />
           <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 8 }}>
             <Button type="button" onClick={() => setPinOpen(false)}>Cancel</Button>
             <LoadingButton type="submit" variant="primary" loading={saving}>Save PIN</LoadingButton>

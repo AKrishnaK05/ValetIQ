@@ -9,8 +9,10 @@ import {
   VehicleSummaryCard,
 } from '../../design-system';
 import type { ValetSessionItem } from '../../types';
+import { PrivateInspectionMedia } from './PrivateInspectionMedia';
 
 interface SessionDrawerProps {
+  token: string;
   session: ValetSessionItem | null;
   open: boolean;
   onOpenChange: (open: boolean) => void;
@@ -24,6 +26,7 @@ interface SessionDrawerProps {
 }
 
 export const SessionDrawer: React.FC<SessionDrawerProps> = ({
+  token,
   session,
   open,
   onOpenChange,
@@ -88,6 +91,10 @@ export const SessionDrawer: React.FC<SessionDrawerProps> = ({
         />
       </Surface>
 
+      {session.inspection_photo_urls && session.inspection_photo_urls.length > 0 && (
+        <PrivateInspectionMedia token={token} photoUrls={session.inspection_photo_urls} />
+      )}
+
       {!isTerminal && (
         <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 8, marginTop: 'auto' }}>
           <Button size="sm" disabled={busy} onClick={() => onEdit(session)}>
@@ -103,7 +110,7 @@ export const SessionDrawer: React.FC<SessionDrawerProps> = ({
               Fetch Car
             </Button>
           )}
-          {['RETRIEVAL_REQUESTED', 'RETRIEVAL_ASSIGNED', 'RETRIEVING'].includes(session.session_status) && (
+          {session.session_status === 'RETRIEVING' && (
             <Button size="sm" variant="primary" disabled={busy} onClick={() => onMarkReady(session)}>
               Mark Ready
             </Button>
@@ -113,9 +120,11 @@ export const SessionDrawer: React.FC<SessionDrawerProps> = ({
               PIN Handover
             </Button>
           )}
-          <Button size="sm" variant="danger" disabled={busy} onClick={() => onCancel(session)}>
-            Cancel Session
-          </Button>
+          {['REQUESTED', 'COLLECTION_ASSIGNED'].includes(session.session_status) && (
+            <Button size="sm" variant="danger" disabled={busy} onClick={() => onCancel(session)}>
+              Cancel Session
+            </Button>
+          )}
         </div>
       )}
     </Drawer>

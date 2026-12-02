@@ -119,6 +119,24 @@ async function mockCommandApi(page: Page, options?: { delayB1SessionsMs?: number
     if (pathname.endsWith('/auth/login')) {
       return route.fulfill({ json: MOCK_AUTH });
     }
+    if (pathname.endsWith('/auth/me')) {
+      return route.fulfill({
+        json: {
+          user_id: 'u-1',
+          email: 'admin@oberoihotel.com',
+          phone: '+919876543210',
+          role: 'SUPER_ADMIN',
+          business_id: 'b-1',
+          is_active: true,
+        },
+      });
+    }
+    if (pathname.endsWith('/auth/logout')) {
+      return route.fulfill({ status: 204, body: '' });
+    }
+    if (pathname.endsWith('/ws-ticket')) {
+      return route.fulfill({ status: 503, json: { detail: 'WS offline in mocked test' } });
+    }
     if (pathname.endsWith('/businesses')) {
       return route.fulfill({ json: BUSINESSES });
     }
@@ -126,11 +144,11 @@ async function mockCommandApi(page: Page, options?: { delayB1SessionsMs?: number
       return route.fulfill({
         json: {
           business_id: bizId,
-          vehicles_parked: bizId === 'b-1' ? 18 : 12,
-          pending_collections: 1,
+          vehicles_parked: bizId === 'b-1' ? 2 : 1,
+          pending_collections: 0,
           active_retrievals: bizId === 'b-1' ? 1 : 0,
-          available_valets: 6,
-          parking_occupancy_pct: bizId === 'b-1' ? 72 : 48,
+          available_valets: 1,
+          parking_occupancy_pct: bizId === 'b-1' ? 67 : 33,
           sessions_by_status: { PARKED: 17, RETRIEVAL_REQUESTED: 1 },
           valets_by_status: { AVAILABLE: 6, BUSY: 3 },
           spaces_by_status: { OCCUPIED: 18, AVAILABLE: 7 },
@@ -163,12 +181,12 @@ async function mockCommandApi(page: Page, options?: { delayB1SessionsMs?: number
             facility_id: bizId === 'b-2' ? 'f-2' : 'f-1',
             facility_name: bizId === 'b-2' ? 'Emporio P1' : 'Tower A Garage',
             facility_status: 'ACTIVE',
-            total_spaces: 25,
-            occupied_spaces: 18,
+            total_spaces: 3,
+            occupied_spaces: 2,
             reserved_spaces: 0,
-            available_spaces: 7,
+            available_spaces: 1,
             blocked_spaces: 0,
-            occupancy_pct: 72,
+            occupancy_pct: 67,
           },
         ],
       });
