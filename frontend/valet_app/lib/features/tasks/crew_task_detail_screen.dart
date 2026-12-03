@@ -1,7 +1,8 @@
-import 'dart:typed_data';
 import 'package:flutter/material.dart';
+import 'package:flutter/services.dart';
 import '../../core/media/media_capture_service.dart';
 import '../../design_system/crew_components.dart';
+import '../../design_system/valet_theme.dart';
 import '../../models/crew_models.dart';
 import '../../services/api_client.dart';
 
@@ -164,6 +165,7 @@ class _CrewTaskDetailScreenState extends State<CrewTaskDetailScreen> {
   }
 
   Future<void> _runAction(Future<void> Function() fn) async {
+    if (_submitting) return;
     setState(() {
       _submitting = true;
       _error = null;
@@ -180,8 +182,70 @@ class _CrewTaskDetailScreenState extends State<CrewTaskDetailScreen> {
     }
   }
 
+  String _phaseTitle(CrewTaskPhase phase) {
+    return switch (phase) {
+      CrewTaskPhase.collectionRespond => 'Collection request',
+      CrewTaskPhase.collectionInspection => 'Vehicle inspection',
+      CrewTaskPhase.parkingConfirm => 'Parking assignment',
+      CrewTaskPhase.parked => 'Vehicle parked',
+      CrewTaskPhase.retrievalRespond => 'Retrieval request',
+      CrewTaskPhase.retrievalStart || CrewTaskPhase.retrievalMarkReady => 'Vehicle retrieval',
+      CrewTaskPhase.readyForPickup => 'Secure handover',
+      CrewTaskPhase.completed => 'Task completed',
+      CrewTaskPhase.cancelled => 'Task cancelled',
+      CrewTaskPhase.unknown => 'Task details',
+    };
+  }
+
+  Widget? _buildGuidanceWidget(CrewTaskPhase phase, CrewSession sess) {
+    final loc = sess.parkingLocation;
+    if (phase == CrewTaskPhase.completed || phase == CrewTaskPhase.cancelled) {
+      return null;
+    }
+    if (phase == CrewTaskPhase.readyForPickup) {
+      return const Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text('PICKUP DESTINATION', style: TextStyle(fontSize: 11, fontWeight: FontWeight.w800)),
+          SizedBox(height: 2),
+          Text('Main Pickup Desk · Verify guest handover code', style: ValetTypography.guidance),
+        ],
+      );
+    }
+    if (phase == CrewTaskPhase.retrievalRespond ||
+        phase == CrewTaskPhase.retrievalStart ||
+        phase == CrewTaskPhase.retrievalMarkReady) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(
+            loc != null ? 'From: ${loc.bayDisplay} (${loc.hierarchyLine})' : 'From: Assigned parking bay',
+            style: ValetTypography.guidance,
+          ),
+          const SizedBox(height: 4),
+          const Text('To: Main Pickup Desk', style: ValetTypography.guidance),
+        ],
+      );
+    }
+    if (phase == CrewTaskPhase.parkingConfirm && loc != null) {
+      return Column(
+        crossAxisAlignment: CrossAxisAlignment.start,
+        children: [
+          Text(loc.bayDisplay, style: ValetTypography.bayNumber),
+          const SizedBox(height: 2),
+          Text(loc.hierarchyLine, style: ValetTypography.guidance),
+        ],
+      );
+    }
+    return const Text(
+      'Meet guest at Main Entrance Arrival Lane to inspect and collect keys.',
+      style: ValetTypography.guidance,
+    );
+  }
+
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final sess = _session;
     final phase = sess == null
         ? CrewTaskPhase.unknown
@@ -193,38 +257,51 @@ class _CrewTaskDetailScreenState extends State<CrewTaskDetailScreen> {
 
     return Scaffold(
       appBar: AppBar(
-        title: Text(widget.assignment.ticketCode),
+        title: Text(_phaseTitle(phase), style: const TextStyle(fontWeight: FontWeight.w800)),
         actions: [
           IconButton(onPressed: _loadSession, icon: const Icon(Icons.refresh), tooltip: 'Refresh'),
         ],
       ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : ListView(
-              padding: const EdgeInsets.all(16),
-              children: [
-                if (_error != null)
-                  Container(
-                    padding: const EdgeInsets.all(12),
-                    margin: const EdgeInsets.only(bottom: 12),
-                    decoration: BoxDecoration(
-                      color: Colors.red.withValues(alpha: 0.16),
-                      borderRadius: BorderRadius.circular(10),
+      body: SafeArea(
+        child: _loading
+            ? const Center(child: CircularProgressIndicator())
+            : ListView(
+                keyboardDismissBehavior: ScrollViewKeyboardDismissBehavior.onDrag,
+                padding: const EdgeInsets.all(16),
+                children: [
+                  if (_error != null)
+                    Container(
+                      padding: const EdgeInsets.all(12),
+                      margin: const EdgeInsets.only(bottom: 12),
+                      decoration: BoxDecoration(
+                        color: ValetPalette.danger.withValues(alpha: 0.16),
+                        borderRadius: BorderRadius.circular(10),
+                        border: Border.all(color: ValetPalette.danger.withValues(alpha: 0.5)),
+                      ),
+                      child: Text(
+                        _error!,
+                        style: TextStyle(
+                          color: isDark ? ValetPalette.dangerTextNight : ValetPalette.dangerTextDay,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
                     ),
-                    child: Text(_error!, style: const TextStyle(color: Colors.redAccent, fontWeight: FontWeight.w600)),
-                  ),
-                if (sess != null) ...[
-                  TaskSummaryCard(
-                    priorityLabel: '${widget.assignment.assignmentType} · ${sess.sessionStatus}',
-                    registrationNumber: sess.registrationNumber ?? 'N/A',
-                    vehicleModel: [
-                      sess.vehicleModel ?? 'Vehicle',
-                      if (sess.vehicleColor != null && sess.vehicleColor!.isNotEmpty) sess.vehicleColor!,
-                    ].join(' · '),
-                    guidance: sess.parkingLocation?.formattedBay ?? 'Follow entrance valet instructions',
-                  ),
-                  const SizedBox(height: 14),
-                ],
+                  if (sess != null) ...[
+                    TaskSummaryCard(
+                      priorityLabel:
+                          '${formatAssignmentTypeLabel(widget.assignment.assignmentType)} · ${formatSessionStatusLabel(sess.sessionStatus)}',
+                      registrationNumber: (sess.registrationNumber?.isNotEmpty ?? false)
+                          ? sess.registrationNumber!
+                          : 'Plate unavailable',
+                      vehicleModel: [
+                        sess.vehicleModel ?? 'Vehicle details pending',
+                        if (sess.vehicleColor != null && sess.vehicleColor!.isNotEmpty) sess.vehicleColor!,
+                      ].join(' · '),
+                      ticketCode: sess.ticketCode.isNotEmpty ? sess.ticketCode : widget.assignment.ticketCode,
+                      guidanceWidget: _buildGuidanceWidget(phase, sess),
+                    ),
+                    const SizedBox(height: 14),
+                  ],
                 if (phase == CrewTaskPhase.collectionRespond || phase == CrewTaskPhase.retrievalRespond)
                   _buildAcceptSection(),
                 if (phase == CrewTaskPhase.collectionInspection && sess != null)
@@ -284,6 +361,7 @@ class _CrewTaskDetailScreenState extends State<CrewTaskDetailScreen> {
                 ],
               ],
             ),
+      ),
     );
   }
 
@@ -327,6 +405,7 @@ class _CrewTaskDetailScreenState extends State<CrewTaskDetailScreen> {
   }
 
   Widget _buildInspectionForm(String sessionId) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
     final hasFailedPendingPhoto = _localPhoto != null && _uploadedPhotoUrl == null;
     return Card(
       child: Padding(
@@ -336,39 +415,50 @@ class _CrewTaskDetailScreenState extends State<CrewTaskDetailScreen> {
           children: [
             const Text('Vehicle Inspection & Receipt', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
             const SizedBox(height: 12),
-            const Text('Fuel Level Preset', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
-            const SizedBox(height: 6),
+            const Text('Fuel Level', style: TextStyle(fontSize: 12.5, fontWeight: FontWeight.w700)),
+            const SizedBox(height: 8),
             InspectionPresetChips(
-              options: const ['25%', '50%', '75%', '100%', 'Custom'],
+              options: const ['Empty', '25%', '50%', '75%', '100%', 'Custom'],
               selected: _fuelPreset,
               onSelected: (val) {
                 setState(() {
                   _fuelPreset = val;
-                  if (val != 'Custom') {
+                  if (val == 'Empty') {
+                    _customFuelCtrl.text = '0';
+                  } else if (val != 'Custom') {
                     _customFuelCtrl.text = val.replaceAll('%', '');
                   }
                 });
               },
             ),
+            if (_fuelPreset == 'Custom') ...[
+              const SizedBox(height: 12),
+              TextField(
+                controller: _customFuelCtrl,
+                keyboardType: TextInputType.number,
+                inputFormatters: [FilteringTextInputFormatter.digitsOnly],
+                decoration: const InputDecoration(
+                  labelText: 'Custom Fuel Level (%)',
+                  hintText: '0 - 100',
+                  border: OutlineInputBorder(),
+                ),
+              ),
+            ],
             const SizedBox(height: 10),
-            TextField(
-              controller: _customFuelCtrl,
-              keyboardType: TextInputType.number,
-              decoration: const InputDecoration(labelText: 'Fuel Level (%)', border: OutlineInputBorder()),
-            ),
-            const SizedBox(height: 8),
             SwitchListTile(
               contentPadding: EdgeInsets.zero,
-              title: const Text('Existing Visible Damage'),
+              title: const Text('Existing Visible Damage', style: TextStyle(fontWeight: FontWeight.w600)),
               value: _damageFlag,
               onChanged: (v) => setState(() => _damageFlag = v),
             ),
-            if (_damageFlag)
+            if (_damageFlag) ...[
+              const SizedBox(height: 6),
               TextField(
                 controller: _damageNotesCtrl,
                 decoration: const InputDecoration(labelText: 'Damage Notes', border: OutlineInputBorder()),
               ),
-            const SizedBox(height: 10),
+            ],
+            const SizedBox(height: 12),
             Row(
               children: [
                 Expanded(
@@ -378,7 +468,7 @@ class _CrewTaskDetailScreenState extends State<CrewTaskDetailScreen> {
                     label: const Text('Capture Photo'),
                   ),
                 ),
-                const SizedBox(width: 8),
+                const SizedBox(width: 10),
                 Expanded(
                   child: OutlinedButton.icon(
                     onPressed: _uploadingPhoto ? null : () => _captureAndUpload(fromCamera: false),
@@ -389,31 +479,50 @@ class _CrewTaskDetailScreenState extends State<CrewTaskDetailScreen> {
               ],
             ),
             if (_localPhoto != null) ...[
-              const SizedBox(height: 8),
+              const SizedBox(height: 10),
               ClipRRect(
                 borderRadius: BorderRadius.circular(10),
                 child: Image.memory(_localPhoto!.bytes, height: 110, fit: BoxFit.cover),
               ),
-              const SizedBox(height: 6),
+              const SizedBox(height: 8),
               if (_uploadingPhoto) const LinearProgressIndicator(),
               if (_uploadedPhotoUrl != null)
-                const Text('Inspection photo uploaded cleanly.', style: TextStyle(color: Colors.green, fontWeight: FontWeight.w600)),
+                Text(
+                  'Inspection photo uploaded cleanly.',
+                  style: TextStyle(
+                    color: isDark ? ValetPalette.nightPrimary : ValetPalette.dayPrimary,
+                    fontWeight: FontWeight.w700,
+                  ),
+                ),
               if (_photoUploadError != null)
                 Row(
                   mainAxisAlignment: MainAxisAlignment.spaceBetween,
                   children: [
-                    Expanded(child: Text(_photoUploadError!, style: const TextStyle(color: Colors.redAccent))),
+                    Expanded(
+                      child: Text(
+                        _photoUploadError!,
+                        style: TextStyle(
+                          color: isDark ? ValetPalette.dangerTextNight : ValetPalette.dangerTextDay,
+                          fontWeight: FontWeight.w600,
+                        ),
+                      ),
+                    ),
                     TextButton(onPressed: _retryUpload, child: const Text('Retry Upload')),
                   ],
                 ),
             ],
-            const SizedBox(height: 14),
+            const SizedBox(height: 16),
             PrimaryTaskButton(
               label: 'Confirm Receipt & Allocate Bay',
               isLoading: _submitting,
-              onPressed: (hasFailedPendingPhoto || _uploadingPhoto)
+              onPressed: (hasFailedPendingPhoto || _uploadingPhoto || _submitting)
                   ? null
                   : () async {
+                      final parsedFuel = int.tryParse(_customFuelCtrl.text);
+                      if (parsedFuel == null || parsedFuel < 0 || parsedFuel > 100) {
+                        setState(() => _error = 'Enter a fuel level between 0 and 100%.');
+                        return;
+                      }
                       final ok = await CrewConfirmDialog.show(
                         context,
                         title: 'Confirm Vehicle Receipt?',
@@ -424,7 +533,7 @@ class _CrewTaskDetailScreenState extends State<CrewTaskDetailScreen> {
                       await _runAction(() async {
                         await widget.api.collectVehicle(
                           sessionId,
-                          fuelLevelPct: int.tryParse(_customFuelCtrl.text),
+                          fuelLevelPct: parsedFuel,
                           existingDamageFlag: _damageFlag,
                           damageNotes: _damageNotesCtrl.text.isEmpty ? null : _damageNotesCtrl.text,
                           photoUrls: _uploadedPhotoUrl != null ? [_uploadedPhotoUrl!] : const [],
@@ -439,6 +548,7 @@ class _CrewTaskDetailScreenState extends State<CrewTaskDetailScreen> {
   }
 
   Widget _buildParkingConfirm(CrewSession sess) {
+    final loc = sess.parkingLocation;
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -446,25 +556,30 @@ class _CrewTaskDetailScreenState extends State<CrewTaskDetailScreen> {
           crossAxisAlignment: CrossAxisAlignment.stretch,
           children: [
             const Text('Assigned Parking Bay', style: TextStyle(fontSize: 16, fontWeight: FontWeight.w800)),
-            const SizedBox(height: 6),
-            Text(
-              sess.parkingLocation?.formattedBay ?? 'Follow facility supervisor guidance',
-              style: const TextStyle(fontSize: 15, fontWeight: FontWeight.w700),
-            ),
-            const SizedBox(height: 14),
+            const SizedBox(height: 8),
+            if (loc != null) ...[
+              Text(loc.bayDisplay, style: ValetTypography.bayNumber),
+              const SizedBox(height: 4),
+              Text(loc.hierarchyLine, style: ValetTypography.guidance),
+            ] else
+              const Text('Follow facility supervisor guidance', style: ValetTypography.guidance),
+            const SizedBox(height: 16),
             PrimaryTaskButton(
               label: 'Confirm Vehicle Parked',
               isLoading: _submitting,
-              onPressed: () async {
-                final ok = await CrewConfirmDialog.show(
-                  context,
-                  title: 'Confirm Vehicle Parked?',
-                  message: 'Confirm the vehicle is locked and parked in ${sess.parkingLocation?.formattedBay ?? 'the assigned bay'}.',
-                  confirmLabel: 'Confirm Parked',
-                );
-                if (!ok) return;
-                await _runAction(() => widget.api.confirmParked(sess.sessionId));
-              },
+              onPressed: _submitting
+                  ? null
+                  : () async {
+                      final ok = await CrewConfirmDialog.show(
+                        context,
+                        title: 'Confirm Vehicle Parked?',
+                        message:
+                            'Confirm the vehicle is locked and parked in ${loc?.formattedBay ?? 'the assigned bay'}.',
+                        confirmLabel: 'Confirm Parked',
+                      );
+                      if (!ok) return;
+                      await _runAction(() => widget.api.confirmParked(sess.sessionId));
+                    },
             ),
           ],
         ),
@@ -473,6 +588,22 @@ class _CrewTaskDetailScreenState extends State<CrewTaskDetailScreen> {
   }
 
   Widget _buildOtpHandover(String sessionId) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    Future<void> submitOtp() async {
+      if (_submitting) return;
+      final code = _otpCtrl.text.trim();
+      if (code.length != 6) {
+        setState(() => _otpError = 'Enter the complete 6-digit handover code.');
+        return;
+      }
+      setState(() => _otpError = null);
+      try {
+        await _runAction(() => widget.api.verifyHandoverOtp(sessionId, code));
+      } catch (e) {
+        if (mounted) setState(() => _otpError = e.toString().replaceFirst('Exception: ', ''));
+      }
+    }
+
     return Card(
       child: Padding(
         padding: const EdgeInsets.all(16),
@@ -484,34 +615,35 @@ class _CrewTaskDetailScreenState extends State<CrewTaskDetailScreen> {
             const Text('Enter the 6-digit code shown on the guest’s ValetIQ pass.'),
             if (_otpError != null) ...[
               const SizedBox(height: 8),
-              Text(_otpError!, style: const TextStyle(color: Colors.redAccent, fontWeight: FontWeight.w600)),
+              Text(
+                _otpError!,
+                style: TextStyle(
+                  color: isDark ? ValetPalette.dangerTextNight : ValetPalette.dangerTextDay,
+                  fontWeight: FontWeight.w600,
+                ),
+              ),
             ],
             const SizedBox(height: 12),
             TextField(
               controller: _otpCtrl,
               keyboardType: TextInputType.number,
+              textInputAction: TextInputAction.done,
+              inputFormatters: [FilteringTextInputFormatter.digitsOnly],
               maxLength: 6,
-              decoration: const InputDecoration(labelText: 'Customer Handover Code', border: OutlineInputBorder()),
+              onSubmitted: (_) => submitOtp(),
+              decoration: const InputDecoration(
+                labelText: 'Customer Handover Code',
+                hintText: '6-digit code',
+                border: OutlineInputBorder(),
+              ),
             ),
             const SizedBox(height: 10),
             PrimaryTaskButton(
               label: 'Verify Code & Complete Handover',
               isLoading: _submitting,
-              onPressed: () async {
-                final code = _otpCtrl.text.trim();
-                if (code.length != 6) {
-                  setState(() => _otpError = 'Enter the complete 6-digit handover code.');
-                  return;
-                }
-                setState(() => _otpError = null);
-                try {
-                  await _runAction(() => widget.api.verifyHandoverOtp(sessionId, code));
-                } catch (e) {
-                  if (mounted) setState(() => _otpError = e.toString().replaceFirst('Exception: ', ''));
-                }
-              },
+              onPressed: _submitting ? null : submitOtp,
             ),
-            const SizedBox(height: 8),
+            const SizedBox(height: 10),
             OutlinedButton(
               onPressed: _submitting
                   ? null

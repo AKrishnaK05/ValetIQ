@@ -12,6 +12,7 @@ dependencies:
   flutter_secure_storage: ^11.2.0
   geolocator: ^14.1.2
   http: ^1.2.2
+  http_parser: ^4.0.2
   image_picker: ^1.2.4
   web_socket_channel: ^3.0.1
 

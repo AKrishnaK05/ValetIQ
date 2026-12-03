@@ -1,6 +1,77 @@
 import 'package:flutter/material.dart';
 import 'valet_theme.dart';
 
+/// Geometric ValetIQ trajectory brand mark matching Command & Guest.
+class ValetBrandMark extends StatelessWidget {
+  const ValetBrandMark({super.key, this.size = 30});
+
+  final double size;
+
+  @override
+  Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bg = isDark ? ValetPalette.nightPrimary : ValetPalette.dayPrimary;
+    final fg = isDark ? ValetPalette.nightOnPrimary : ValetPalette.dayOnPrimary;
+    return Semantics(
+      excludeSemantics: true,
+      child: SizedBox(
+        width: size,
+        height: size,
+        child: CustomPaint(
+          painter: _ValetBrandMarkPainter(bg: bg, fg: fg),
+        ),
+      ),
+    );
+  }
+}
+
+class _ValetBrandMarkPainter extends CustomPainter {
+  _ValetBrandMarkPainter({required this.bg, required this.fg});
+
+  final Color bg;
+  final Color fg;
+
+  @override
+  void paint(Canvas canvas, Size size) {
+    final sx = size.width / 28.0;
+    final sy = size.height / 28.0;
+    canvas.save();
+    canvas.scale(sx, sy);
+
+    final bgPaint = Paint()..color = bg;
+    canvas.drawRRect(
+      RRect.fromRectAndRadius(const Rect.fromLTWH(0, 0, 28, 28), const Radius.circular(7)),
+      bgPaint,
+    );
+
+    final vPaint = Paint()
+      ..color = fg
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.4
+      ..strokeCap = StrokeCap.round
+      ..strokeJoin = StrokeJoin.round;
+    final vPath = Path()
+      ..moveTo(7.5, 8.5)
+      ..lineTo(14, 19.5)
+      ..lineTo(20.5, 8.5);
+    canvas.drawPath(vPath, vPaint);
+
+    final lanePaint = Paint()
+      ..color = fg.withValues(alpha: 0.65)
+      ..style = PaintingStyle.stroke
+      ..strokeWidth = 2.0
+      ..strokeCap = StrokeCap.round;
+    canvas.drawLine(const Offset(14, 6.5), const Offset(14, 13), lanePaint);
+
+    canvas.drawCircle(const Offset(14, 19.5), 2.0, Paint()..color = fg);
+    canvas.restore();
+  }
+
+  @override
+  bool shouldRepaint(covariant _ValetBrandMarkPainter oldDelegate) =>
+      oldDelegate.bg != bg || oldDelegate.fg != fg;
+}
+
 /// High-contrast >=56dp primary field action button.
 class PrimaryTaskButton extends StatelessWidget {
   const PrimaryTaskButton({
@@ -30,10 +101,12 @@ class PrimaryTaskButton extends StatelessWidget {
       width: double.infinity,
       height: 58,
       child: ElevatedButton(
-        onPressed: isLoading ? null : onPressed,
+        onPressed: (isLoading || onPressed == null) ? null : onPressed,
         style: ElevatedButton.styleFrom(
           backgroundColor: bg,
           foregroundColor: fg,
+          disabledBackgroundColor: bg.withValues(alpha: 0.38),
+          disabledForegroundColor: fg.withValues(alpha: 0.7),
           shape: RoundedRectangleBorder(borderRadius: BorderRadius.circular(12)),
           textStyle: const TextStyle(fontSize: 16, fontWeight: FontWeight.w800),
         ),
@@ -43,7 +116,7 @@ class PrimaryTaskButton extends StatelessWidget {
                 height: 22,
                 child: CircularProgressIndicator(strokeWidth: 2.5, color: fg),
               )
-            : Text(label),
+            : Text(label, textAlign: TextAlign.center),
       ),
     );
   }
@@ -56,7 +129,12 @@ class VehiclePlateBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    return Text(registrationNumber, style: ValetTypography.plate);
+    return Text(
+      registrationNumber,
+      style: ValetTypography.plate,
+      maxLines: 2,
+      overflow: TextOverflow.ellipsis,
+    );
   }
 }
 
@@ -66,18 +144,23 @@ class TaskSummaryCard extends StatelessWidget {
     required this.priorityLabel,
     required this.registrationNumber,
     required this.vehicleModel,
-    required this.guidance,
+    this.ticketCode,
+    this.guidance,
+    this.guidanceWidget,
   });
 
   final String priorityLabel;
   final String registrationNumber;
   final String vehicleModel;
-  final String guidance;
+  final String? ticketCode;
+  final String? guidance;
+  final Widget? guidanceWidget;
 
   @override
   Widget build(BuildContext context) {
     final isDark = Theme.of(context).brightness == Brightness.dark;
     final prioColor = isDark ? ValetPalette.nightPriority : ValetPalette.dayPriority;
+    final muted = isDark ? ValetPalette.nightMuted : ValetPalette.dayMuted;
 
     return Card(
       child: Padding(
@@ -89,17 +172,34 @@ class TaskSummaryCard extends StatelessWidget {
             const SizedBox(height: 6),
             VehiclePlateBadge(registrationNumber: registrationNumber),
             const SizedBox(height: 4),
-            Text(vehicleModel, style: const TextStyle(fontSize: 14, fontWeight: FontWeight.w600)),
-            const SizedBox(height: 12),
-            Container(
-              width: double.infinity,
-              padding: const EdgeInsets.all(12),
-              decoration: BoxDecoration(
-                color: isDark ? Colors.white10 : Colors.black.withValues(alpha: 0.06),
-                borderRadius: BorderRadius.circular(10),
+            Text(vehicleModel, style: const TextStyle(fontSize: 14.5, fontWeight: FontWeight.w600)),
+            if (ticketCode != null && ticketCode!.isNotEmpty) ...[
+              const SizedBox(height: 6),
+              SelectableText(
+                'Ticket: $ticketCode',
+                style: TextStyle(
+                  fontSize: 12.5,
+                  fontWeight: FontWeight.w600,
+                  color: muted,
+                  fontFeatures: const [FontFeature.tabularFigures()],
+                ),
               ),
-              child: Text(guidance, style: ValetTypography.guidance),
-            ),
+            ],
+            if (guidanceWidget != null || (guidance != null && guidance!.isNotEmpty)) ...[
+              const SizedBox(height: 12),
+              Container(
+                width: double.infinity,
+                padding: const EdgeInsets.all(12),
+                decoration: BoxDecoration(
+                  color: isDark ? ValetPalette.nightSurfaceElevated : ValetPalette.daySurfaceElevated,
+                  borderRadius: BorderRadius.circular(10),
+                  border: Border.all(
+                    color: isDark ? ValetPalette.nightBorder : ValetPalette.dayBorder,
+                  ),
+                ),
+                child: guidanceWidget ?? Text(guidance!, style: ValetTypography.guidance),
+              ),
+            ],
           ],
         ),
       ),
@@ -113,20 +213,28 @@ class ConnectivityBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final bg = online
+        ? (isDark ? ValetPalette.nightPrimary.withValues(alpha: 0.18) : const Color(0xFFDCFCE7))
+        : (isDark ? ValetPalette.danger.withValues(alpha: 0.24) : const Color(0xFFFEE2E2));
+    final fg = online
+        ? (isDark ? ValetPalette.nightPrimary : ValetPalette.dayPrimary)
+        : (isDark ? ValetPalette.dangerTextNight : ValetPalette.dangerTextDay);
+
     return Semantics(
       label: online ? 'Network online' : 'Network offline',
       child: Container(
         padding: const EdgeInsets.symmetric(horizontal: 10, vertical: 6),
         decoration: BoxDecoration(
-          color: online ? Colors.green.withValues(alpha: 0.18) : Colors.red.withValues(alpha: 0.2),
+          color: bg,
           borderRadius: BorderRadius.circular(8),
         ),
         child: Text(
-          online ? 'ONLINE' : 'OFFLINE',
+          online ? 'Online' : 'Offline',
           style: TextStyle(
-            fontSize: 11.5,
+            fontSize: 12,
             fontWeight: FontWeight.w800,
-            color: online ? Colors.greenAccent.shade400 : Colors.redAccent.shade200,
+            color: fg,
           ),
         ),
       ),
@@ -134,19 +242,45 @@ class ConnectivityBadge extends StatelessWidget {
   }
 }
 
+enum GpsTrackingDisplayState {
+  permissionNeeded,
+  paused,
+  dispatchStandby,
+  activeTransit,
+}
+
 class GpsPermissionBadge extends StatelessWidget {
-  const GpsPermissionBadge({super.key, required this.granted, required this.trackingActive});
-  final bool granted;
-  final bool trackingActive;
+  const GpsPermissionBadge({
+    super.key,
+    required this.state,
+  });
+
+  final GpsTrackingDisplayState state;
 
   @override
   Widget build(BuildContext context) {
-    final label = !granted
-        ? 'GPS: PERMISSION NOT GRANTED'
-        : (trackingActive ? 'GPS: ACTIVE TRANSIT' : 'GPS: READY (PAUSED)');
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final (label, color) = switch (state) {
+      GpsTrackingDisplayState.permissionNeeded => (
+          'GPS: Permission needed',
+          isDark ? ValetPalette.warningTextNight : ValetPalette.warningTextDay,
+        ),
+      GpsTrackingDisplayState.paused => (
+          'GPS: Ready (paused)',
+          isDark ? ValetPalette.nightMuted : ValetPalette.dayMuted,
+        ),
+      GpsTrackingDisplayState.dispatchStandby => (
+          'GPS: Dispatch standby',
+          isDark ? ValetPalette.nightPriority : ValetPalette.dayPriority,
+        ),
+      GpsTrackingDisplayState.activeTransit => (
+          'GPS: Active transit',
+          isDark ? ValetPalette.nightPrimary : ValetPalette.dayPrimary,
+        ),
+    };
     return Text(
       label,
-      style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700),
+      style: TextStyle(fontSize: 12, fontWeight: FontWeight.w700, color: color),
     );
   }
 }
@@ -160,12 +294,22 @@ class SyncStatusBadge extends StatelessWidget {
 
   @override
   Widget build(BuildContext context) {
-    final label = switch (state) {
-      CrewSyncState.synced => 'SYNCED',
-      CrewSyncState.pending => '$pendingCount PENDING',
-      CrewSyncState.failed => 'SYNC FAILED',
+    final isDark = Theme.of(context).brightness == Brightness.dark;
+    final (label, color) = switch (state) {
+      CrewSyncState.synced => (
+          'Synced',
+          isDark ? ValetPalette.nightPrimary : ValetPalette.dayPrimary,
+        ),
+      CrewSyncState.pending => (
+          '$pendingCount pending',
+          isDark ? ValetPalette.warningTextNight : ValetPalette.warningTextDay,
+        ),
+      CrewSyncState.failed => (
+          'Sync failed',
+          isDark ? ValetPalette.dangerTextNight : ValetPalette.dangerTextDay,
+        ),
     };
-    return Text(label, style: const TextStyle(fontSize: 11.5, fontWeight: FontWeight.w700));
+    return Text(label, style: TextStyle(fontSize: 12, fontWeight: FontWeight.w800, color: color));
   }
 }
 
@@ -198,11 +342,15 @@ class InspectionPresetChips extends StatelessWidget {
     required this.options,
     required this.selected,
     required this.onSelected,
+    this.labelBuilder,
+    this.enabled = true,
   });
 
   final List<String> options;
   final String selected;
   final ValueChanged<String> onSelected;
+  final String Function(String)? labelBuilder;
+  final bool enabled;
 
   @override
   Widget build(BuildContext context) {
@@ -211,10 +359,11 @@ class InspectionPresetChips extends StatelessWidget {
       runSpacing: 8,
       children: options.map((opt) {
         final isSel = opt == selected;
+        final text = labelBuilder != null ? labelBuilder!(opt) : opt;
         return ChoiceChip(
-          label: Text(opt, style: const TextStyle(fontWeight: FontWeight.w700)),
+          label: Text(text),
           selected: isSel,
-          onSelected: (_) => onSelected(opt),
+          onSelected: enabled ? (_) => onSelected(opt) : null,
         );
       }).toList(),
     );

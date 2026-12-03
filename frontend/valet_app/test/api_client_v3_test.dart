@@ -79,4 +79,48 @@ void main() {
     expect(calledPath, '/api/v1/sessions/session-1/handover-code/regenerate');
     expect(res['expires_at'], '2026-12-01T12:00:00Z');
   });
+
+  test('uploadPhotoBytes sends explicit image Content-Type and rejects unsupported/misleading files', () async {
+    final capturedContentTypes = <String>[];
+    final mock = MockClient.streaming((req, bodyStream) async {
+      final bytes = await bodyStream.toBytes();
+      final bodyText = utf8.decode(bytes, allowMalformed: true);
+      final match = RegExp(r'content-type:\s*([^\r\n]+)', caseSensitive: false).firstMatch(bodyText);
+      final ct = match?.group(1)?.trim() ?? '';
+      capturedContentTypes.add(ct);
+      if (ct == 'application/octet-stream' || bodyText.contains('not-a-real-jpeg')) {
+        return http.StreamedResponse(
+          Stream.value(utf8.encode(jsonEncode({'detail': 'Only JPEG, PNG and WebP are permitted'}))),
+          400,
+        );
+      }
+      return http.StreamedResponse(
+        Stream.value(utf8.encode(jsonEncode({'photo_url': '/api/v1/sessions/s-1/photos/ok.jpg'}))),
+        200,
+      );
+    });
+
+    final api = ValetApiClient(baseUrl: 'http://localhost:8000/api/v1', httpClient: mock);
+    api.accessToken = 'staff-jwt';
+
+    await api.uploadPhotoBytes('s-1', [0xFF, 0xD8, 0xFF], filename: 'car.jpg');
+    await api.uploadPhotoBytes('s-1', [0x89, 0x50, 0x4E, 0x47], filename: 'car.PNG');
+    await api.uploadPhotoBytes('s-1', [0x52, 0x49, 0x46, 0x46], filename: 'car.webp');
+
+    expect(capturedContentTypes, ['image/jpeg', 'image/png', 'image/webp']);
+
+    await expectLater(
+      () => api.uploadPhotoBytes('s-1', [1, 2, 3], filename: 'notes.txt'),
+      throwsA(
+        isA<ValetApiException>()
+            .having((e) => e.statusCode, 'statusCode', 400)
+            .having((e) => e.message, 'message', contains('JPEG, PNG and WebP')),
+      ),
+    );
+
+    await expectLater(
+      () => api.uploadPhotoBytes('s-1', utf8.encode('not-a-real-jpeg'), filename: 'misleading.jpg'),
+      throwsA(isA<ValetApiException>().having((e) => e.statusCode, 'statusCode', 400)),
+    );
+  });
 }

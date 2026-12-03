@@ -2,6 +2,7 @@ import 'package:flutter/material.dart';
 import '../../core/configuration/crew_config.dart';
 import '../../core/storage/credential_store.dart';
 import '../../design_system/crew_components.dart';
+import '../../design_system/valet_theme.dart';
 import '../../services/api_client.dart';
 
 class CrewLoginScreen extends StatefulWidget {
@@ -58,9 +59,13 @@ class _CrewLoginScreenState extends State<CrewLoginScreen> {
     });
 
     try {
-      if (CrewConfig.allowCustomOriginOverride && _urlCtrl.text.trim().isNotEmpty) {
-        widget.api.baseUrl = _urlCtrl.text.trim();
+      final candidateUrl = CrewConfig.allowCustomOriginOverride && _urlCtrl.text.trim().isNotEmpty
+          ? _urlCtrl.text.trim()
+          : widget.api.baseUrl;
+      if (!CrewConfig.isPermittedBaseUrl(candidateUrl)) {
+        throw ValetApiException('Invalid or insecure backend API URL.', 400);
       }
+      widget.api.baseUrl = candidateUrl;
       final res = await widget.api.login(email, pass);
       if (res['role'] != 'VALET') {
         await widget.api.logout();
@@ -110,6 +115,8 @@ class _CrewLoginScreenState extends State<CrewLoginScreen> {
                     mainAxisSize: MainAxisSize.min,
                     crossAxisAlignment: CrossAxisAlignment.stretch,
                     children: [
+                      const Center(child: ValetBrandMark(size: 42)),
+                      const SizedBox(height: 12),
                       const Text(
                         'ValetIQ Crew',
                         textAlign: TextAlign.center,
@@ -121,7 +128,7 @@ class _CrewLoginScreenState extends State<CrewLoginScreen> {
                         textAlign: TextAlign.center,
                         style: TextStyle(
                           fontSize: 13,
-                          color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.7),
+                          color: Theme.of(context).colorScheme.onSurface.withValues(alpha: 0.72),
                         ),
                       ),
                       const SizedBox(height: 18),
@@ -130,20 +137,38 @@ class _CrewLoginScreenState extends State<CrewLoginScreen> {
                           padding: const EdgeInsets.all(10),
                           margin: const EdgeInsets.only(bottom: 12),
                           decoration: BoxDecoration(
-                            color: Colors.amber.withValues(alpha: 0.16),
+                            color: ValetPalette.warning.withValues(alpha: 0.16),
                             borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: ValetPalette.warning.withValues(alpha: 0.5)),
                           ),
-                          child: Text(widget.sessionNotice!, style: const TextStyle(fontWeight: FontWeight.w600)),
+                          child: Text(
+                            widget.sessionNotice!,
+                            style: TextStyle(
+                              fontWeight: FontWeight.w600,
+                              color: widget.isDark
+                                  ? ValetPalette.warningTextNight
+                                  : ValetPalette.warningTextDay,
+                            ),
+                          ),
                         ),
                       if (_error != null)
                         Container(
                           padding: const EdgeInsets.all(10),
                           margin: const EdgeInsets.only(bottom: 12),
                           decoration: BoxDecoration(
-                            color: Colors.red.withValues(alpha: 0.16),
+                            color: ValetPalette.danger.withValues(alpha: 0.16),
                             borderRadius: BorderRadius.circular(8),
+                            border: Border.all(color: ValetPalette.danger.withValues(alpha: 0.5)),
                           ),
-                          child: Text(_error!, style: const TextStyle(color: Colors.redAccent, fontWeight: FontWeight.w600)),
+                          child: Text(
+                            _error!,
+                            style: TextStyle(
+                              color: widget.isDark
+                                  ? ValetPalette.dangerTextNight
+                                  : ValetPalette.dangerTextDay,
+                              fontWeight: FontWeight.w600,
+                            ),
+                          ),
                         ),
                       if (CrewConfig.allowCustomOriginOverride) ...[
                         TextField(

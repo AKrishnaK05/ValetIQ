@@ -4,6 +4,7 @@ import 'package:web_socket_channel/web_socket_channel.dart';
 import '../../core/location/location_service.dart';
 import '../../core/media/media_capture_service.dart';
 import '../../design_system/crew_components.dart';
+import '../../design_system/valet_theme.dart';
 import '../../models/crew_models.dart';
 import '../../services/api_client.dart';
 import '../tasks/crew_task_detail_screen.dart';
@@ -157,8 +158,23 @@ class _CrewDashboardScreenState extends State<CrewDashboardScreen> with WidgetsB
       final metrics = results[1] as Map<String, dynamic>;
       final parsed = rawList.map((e) => CrewAssignment.fromJson(e as Map<String, dynamic>)).toList();
 
+      // Hydrate authoritative vehicle plate/model/bay from GET /sessions/{id}
+      final hydrated = await Future.wait(
+        parsed.asMap().entries.map((entry) async {
+          final task = entry.value;
+          if (entry.key >= 5) return task;
+          try {
+            final rawSession = await widget.api.getSession(task.sessionId);
+            return task.copyWithSession(CrewSession.fromJson(rawSession));
+          } catch (_) {
+            return task;
+          }
+        }),
+      );
+      if (!mounted) return;
+
       setState(() {
-        _assignments = parsed;
+        _assignments = hydrated;
         _metrics = metrics;
         _availability = (metrics['availability_status'] as String?) ?? _availability;
         _syncState = CrewSyncState.synced;
@@ -226,7 +242,11 @@ class _CrewDashboardScreenState extends State<CrewDashboardScreen> with WidgetsB
       await widget.api.respondAssignment(task.assignmentId, accept: true);
       await _loadData();
       if (!mounted) return;
-      await _openTask(task);
+      final refreshed = _assignments.firstWhere(
+        (a) => a.assignmentId == task.assignmentId,
+        orElse: () => task.copyWithStatus('ACCEPTED'),
+      );
+      await _openTask(refreshed);
     } catch (e) {
       if (!mounted) return;
       ScaffoldMessenger.of(context).showSnackBar(
@@ -244,18 +264,46 @@ class _CrewDashboardScreenState extends State<CrewDashboardScreen> with WidgetsB
     return '${secs}s ago';
   }
 
+  GpsTrackingDisplayState _gpsDisplayState() {
+    if (_gpsPermission != CrewGpsPermissionState.granted) {
+      return GpsTrackingDisplayState.permissionNeeded;
+    }
+    if (!_trackingActive) {
+      return GpsTrackingDisplayState.paused;
+    }
+    final hasActiveTrip = _assignments.any((a) => a.isActiveTrip);
+    return hasActiveTrip
+        ? GpsTrackingDisplayState.activeTransit
+        : GpsTrackingDisplayState.dispatchStandby;
+  }
+
   @override
   Widget build(BuildContext context) {
+    final isDark = widget.isDark;
     final nextTask = _assignments.isNotEmpty ? _assignments.first : null;
     final queued = _assignments.length > 1 ? _assignments.sublist(1) : <CrewAssignment>[];
+    final isOfflineState = _syncState == CrewSyncState.failed;
 
     return Scaffold(
       appBar: AppBar(
-        title: const Text('ValetIQ Crew', style: TextStyle(fontWeight: FontWeight.w800)),
+        title: const Row(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            ValetBrandMark(size: 26),
+            SizedBox(width: 10),
+            Flexible(
+              child: Text(
+                'ValetIQ Crew',
+                overflow: TextOverflow.ellipsis,
+                style: TextStyle(fontWeight: FontWeight.w800),
+              ),
+            ),
+          ],
+        ),
         actions: [
           Padding(
             padding: const EdgeInsets.symmetric(vertical: 10),
-            child: ConnectivityBadge(online: _wsConnected),
+            child: ConnectivityBadge(online: _wsConnected && !isOfflineState),
           ),
           IconButton(
             tooltip: widget.isDark ? 'Switch to Daylight theme' : 'Switch to Nighttime theme',
@@ -277,6 +325,9 @@ class _CrewDashboardScreenState extends State<CrewDashboardScreen> with WidgetsB
                 confirmLabel: 'Sign Out',
               );
               if (!ok) return;
+              _gpsTimer?.cancel();
+              _wsRetryTimer?.cancel();
+              await _ws?.sink.close();
               await widget.api.logout();
               widget.onLogout();
             },
@@ -284,165 +335,216 @@ class _CrewDashboardScreenState extends State<CrewDashboardScreen> with WidgetsB
           ),
         ],
       ),
-      body: _loading
-          ? const Center(child: CircularProgressIndicator())
-          : _tabIndex == 0
-              ? RefreshIndicator(
-                  onRefresh: _loadData,
-                  child: ListView(
+      body: SafeArea(
+        child: _loading
+            ? const Center(child: CircularProgressIndicator())
+            : _tabIndex == 0
+                ? RefreshIndicator(
+                    onRefresh: _loadData,
+                    child: ListView(
+                      padding: const EdgeInsets.all(16),
+                      children: [
+                        if (_statusError != null)
+                          Container(
+                            padding: const EdgeInsets.all(12),
+                            margin: const EdgeInsets.only(bottom: 12),
+                            decoration: BoxDecoration(
+                              color: ValetPalette.warning.withValues(alpha: 0.16),
+                              borderRadius: BorderRadius.circular(10),
+                              border: Border.all(color: ValetPalette.warning.withValues(alpha: 0.5)),
+                            ),
+                            child: Text(
+                              _statusError!,
+                              style: TextStyle(
+                                fontWeight: FontWeight.w600,
+                                color: isDark
+                                    ? ValetPalette.warningTextNight
+                                    : ValetPalette.warningTextDay,
+                              ),
+                            ),
+                          ),
+                        Card(
+                          child: Padding(
+                            padding: const EdgeInsets.all(14),
+                            child: Column(
+                              crossAxisAlignment: CrossAxisAlignment.start,
+                              children: [
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    SyncStatusBadge(state: _syncState),
+                                    Text('Updated ${_formatSyncAge()}', style: const TextStyle(fontSize: 12)),
+                                  ],
+                                ),
+                                const SizedBox(height: 10),
+                                Row(
+                                  mainAxisAlignment: MainAxisAlignment.spaceBetween,
+                                  children: [
+                                    Expanded(child: GpsPermissionBadge(state: _gpsDisplayState())),
+                                    if (_gpsPermission != CrewGpsPermissionState.granted)
+                                      TextButton(
+                                        onPressed: () async {
+                                          final next = await widget.locationService.requestPermission();
+                                          if (mounted) setState(() => _gpsPermission = next);
+                                        },
+                                        child: const Text('Enable GPS'),
+                                      ),
+                                  ],
+                                ),
+                                if (_lastPosition != null && _trackingActive)
+                                  Text(
+                                    'Position freshness: ${DateTime.now().difference(_lastPosition!.capturedAt).inSeconds}s ago (±${_lastPosition!.accuracyMeters.round()}m)',
+                                    style: const TextStyle(fontSize: 11.5),
+                                  ),
+                                const SizedBox(height: 10),
+                                InspectionPresetChips(
+                                  options: const ['AVAILABLE', 'ON_BREAK', 'OFF_DUTY'],
+                                  selected: _availability,
+                                  labelBuilder: formatAvailabilityLabel,
+                                  enabled: !_busyAction && !isOfflineState,
+                                  onSelected: (val) {
+                                    if (!_busyAction && !isOfflineState && val != _availability) {
+                                      _changeAvailability(val);
+                                    }
+                                  },
+                                ),
+                                if (isOfflineState) ...[
+                                  const SizedBox(height: 6),
+                                  Text(
+                                    'Reconnect to update availability.',
+                                    style: TextStyle(
+                                      fontSize: 11.5,
+                                      fontWeight: FontWeight.w600,
+                                      color: isDark ? ValetPalette.nightMuted : ValetPalette.dayMuted,
+                                    ),
+                                  ),
+                                ],
+                              ],
+                            ),
+                          ),
+                        ),
+                        const SizedBox(height: 14),
+                        if (nextTask == null)
+                          Card(
+                            child: Padding(
+                              padding: const EdgeInsets.all(24),
+                              child: Column(
+                                children: [
+                                  Icon(
+                                    isOfflineState ? Icons.cloud_off_outlined : Icons.check_circle_outline,
+                                    size: 42,
+                                  ),
+                                  const SizedBox(height: 10),
+                                  Text(
+                                    isOfflineState
+                                        ? 'Last confirmed: No active tasks'
+                                        : 'No Active Tasks',
+                                    textAlign: TextAlign.center,
+                                    style: const TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
+                                  ),
+                                  const SizedBox(height: 4),
+                                  Text(
+                                    isOfflineState
+                                        ? 'Reconnect to check for new assignments.'
+                                        : 'New collection or retrieval tasks will appear automatically.',
+                                    textAlign: TextAlign.center,
+                                  ),
+                                ],
+                              ),
+                            ),
+                          )
+                        else ...[
+                          TaskSummaryCard(
+                            priorityLabel:
+                                '${formatAssignmentTypeLabel(nextTask.assignmentType)} · ${formatSessionStatusLabel(nextTask.sessionStatus ?? nextTask.assignmentStatus)}',
+                            registrationNumber: (nextTask.registrationNumber?.isNotEmpty ?? false)
+                                ? nextTask.registrationNumber!
+                                : 'Plate unavailable',
+                            vehicleModel: [
+                              nextTask.vehicleModel ?? 'Vehicle details pending',
+                              if (nextTask.vehicleColor != null && nextTask.vehicleColor!.isNotEmpty)
+                                nextTask.vehicleColor!,
+                            ].join(' · '),
+                            ticketCode: nextTask.ticketCode,
+                            guidance: nextTask.assignmentType == 'RETRIEVAL'
+                                ? (nextTask.parkingLocation != null
+                                    ? 'Retrieve from ${nextTask.parkingLocation!.formattedBay} to Main Pickup Desk.'
+                                    : 'Retrieve vehicle from assigned bay and bring to Main Pickup Desk.')
+                                : 'Meet guest at Main Entrance Arrival Lane to inspect and collect keys.',
+                          ),
+                          const SizedBox(height: 12),
+                          PrimaryTaskButton(
+                            label: isOfflineState
+                                ? 'Reconnect to Continue'
+                                : (nextTask.assignmentStatus == 'ASSIGNED'
+                                    ? 'Accept ${formatAssignmentTypeLabel(nextTask.assignmentType)} Task'
+                                    : 'Continue ${formatAssignmentTypeLabel(nextTask.assignmentType)}'),
+                            isWarning: nextTask.assignmentType == 'RETRIEVAL',
+                            isLoading: _busyAction,
+                            onPressed: isOfflineState
+                                ? null
+                                : () {
+                                    if (nextTask.assignmentStatus == 'ASSIGNED') {
+                                      _acceptAndOpen(nextTask);
+                                    } else {
+                                      _openTask(nextTask);
+                                    }
+                                  },
+                          ),
+                        ],
+                        if (queued.isNotEmpty) ...[
+                          const SizedBox(height: 18),
+                          Text(
+                            'Up next in queue (${queued.length})',
+                            style: const TextStyle(fontSize: 12.5, fontWeight: FontWeight.w800),
+                          ),
+                          const SizedBox(height: 8),
+                          ...queued.map(
+                            (q) => Card(
+                              child: ListTile(
+                                title: Text(
+                                  '${q.registrationNumber ?? 'Plate unavailable'} · ${q.ticketCode}',
+                                  overflow: TextOverflow.ellipsis,
+                                ),
+                                subtitle: Text(
+                                  '${formatAssignmentTypeLabel(q.assignmentType)} · ${formatAssignmentStatusLabel(q.assignmentStatus)}',
+                                ),
+                                trailing: const Icon(Icons.chevron_right),
+                                onTap: () => _openTask(q),
+                              ),
+                            ),
+                          ),
+                        ],
+                      ],
+                    ),
+                  )
+                : ListView(
                     padding: const EdgeInsets.all(16),
                     children: [
-                      if (_statusError != null)
-                        Container(
-                          padding: const EdgeInsets.all(12),
-                          margin: const EdgeInsets.only(bottom: 12),
-                          decoration: BoxDecoration(
-                            color: Colors.amber.withValues(alpha: 0.16),
-                            borderRadius: BorderRadius.circular(10),
-                          ),
-                          child: Text(_statusError!, style: const TextStyle(fontWeight: FontWeight.w600)),
-                        ),
                       Card(
                         child: Padding(
-                          padding: const EdgeInsets.all(14),
+                          padding: const EdgeInsets.all(18),
                           child: Column(
                             crossAxisAlignment: CrossAxisAlignment.start,
                             children: [
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  SyncStatusBadge(state: _syncState),
-                                  Text('Updated ${_formatSyncAge()}', style: const TextStyle(fontSize: 12)),
-                                ],
-                              ),
-                              const SizedBox(height: 10),
-                              Row(
-                                mainAxisAlignment: MainAxisAlignment.spaceBetween,
-                                children: [
-                                  GpsPermissionBadge(
-                                    granted: _gpsPermission == CrewGpsPermissionState.granted,
-                                    trackingActive: _trackingActive,
-                                  ),
-                                  if (_gpsPermission != CrewGpsPermissionState.granted)
-                                    TextButton(
-                                      onPressed: () async {
-                                        final next = await widget.locationService.requestPermission();
-                                        if (mounted) setState(() => _gpsPermission = next);
-                                      },
-                                      child: const Text('Enable GPS'),
-                                    ),
-                                ],
-                              ),
-                              if (_lastPosition != null)
-                                Text(
-                                  'Position freshness: ${DateTime.now().difference(_lastPosition!.capturedAt).inSeconds}s ago (±${_lastPosition!.accuracyMeters.round()}m)',
-                                  style: const TextStyle(fontSize: 11.5),
-                                ),
-                              const SizedBox(height: 10),
-                              InspectionPresetChips(
-                                options: const ['AVAILABLE', 'ON_BREAK', 'OFF_DUTY'],
-                                selected: _availability,
-                                onSelected: (val) {
-                                  if (!_busyAction && val != _availability) {
-                                    _changeAvailability(val);
-                                  }
-                                },
+                              const Text('Shift Summary', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
+                              const SizedBox(height: 12),
+                              Text('Availability: ${formatAvailabilityLabel(_availability)}'),
+                              const SizedBox(height: 6),
+                              Text('Completed assignments: ${_metrics?['completed_assignments'] ?? 0}'),
+                              const SizedBox(height: 6),
+                              Text('Active queue: ${_metrics?['active_assignment_count'] ?? _assignments.length}'),
+                              const SizedBox(height: 6),
+                              Text(
+                                'Transit GPS: ${_trackingActive ? (_assignments.any((a) => a.isActiveTrip) ? 'Active transit' : 'Dispatch standby') : 'Paused (at rest)'}',
                               ),
                             ],
                           ),
                         ),
                       ),
-                      const SizedBox(height: 14),
-                      if (nextTask == null)
-                        const Card(
-                          child: Padding(
-                            padding: EdgeInsets.all(24),
-                            child: Column(
-                              children: [
-                                Icon(Icons.check_circle_outline, size: 42),
-                                SizedBox(height: 10),
-                                Text(
-                                  'No Active Tasks',
-                                  style: TextStyle(fontSize: 18, fontWeight: FontWeight.w800),
-                                ),
-                                SizedBox(height: 4),
-                                Text('New collection or retrieval tasks will appear automatically.'),
-                              ],
-                            ),
-                          ),
-                        )
-                      else ...[
-                        TaskSummaryCard(
-                          priorityLabel: '${nextTask.assignmentType} · ${nextTask.ticketCode}',
-                          registrationNumber: nextTask.registrationNumber ?? 'PENDING PLATE',
-                          vehicleModel: [
-                            nextTask.vehicleModel ?? 'Vehicle',
-                            if (nextTask.vehicleColor != null && nextTask.vehicleColor!.isNotEmpty)
-                              nextTask.vehicleColor!,
-                          ].join(' · '),
-                          guidance: nextTask.assignmentType == 'RETRIEVAL'
-                              ? 'Retrieve vehicle from assigned facility bay and bring to Main Pickup Desk.'
-                              : 'Meet guest at Main Entrance Arrival Lane to inspect and collect keys.',
-                        ),
-                        const SizedBox(height: 12),
-                        PrimaryTaskButton(
-                          label: nextTask.assignmentStatus == 'ASSIGNED'
-                              ? 'Accept ${nextTask.assignmentType == 'RETRIEVAL' ? 'Retrieval' : 'Collection'} Task'
-                              : 'Continue ${nextTask.ticketCode}',
-                          isWarning: nextTask.assignmentType == 'RETRIEVAL',
-                          isLoading: _busyAction,
-                          onPressed: () {
-                            if (nextTask.assignmentStatus == 'ASSIGNED') {
-                              _acceptAndOpen(nextTask);
-                            } else {
-                              _openTask(nextTask);
-                            }
-                          },
-                        ),
-                      ],
-                      if (queued.isNotEmpty) ...[
-                        const SizedBox(height: 18),
-                        Text(
-                          'UP NEXT IN QUEUE (${queued.length})',
-                          style: const TextStyle(fontSize: 12, fontWeight: FontWeight.w800),
-                        ),
-                        const SizedBox(height: 8),
-                        ...queued.map(
-                          (q) => Card(
-                            child: ListTile(
-                              title: Text('${q.ticketCode} · ${q.registrationNumber ?? 'Vehicle'}'),
-                              subtitle: Text('${q.assignmentType} · ${q.assignmentStatus}'),
-                              trailing: const Icon(Icons.chevron_right),
-                              onTap: () => _openTask(q),
-                            ),
-                          ),
-                        ),
-                      ],
                     ],
                   ),
-                )
-              : ListView(
-                  padding: const EdgeInsets.all(16),
-                  children: [
-                    Card(
-                      child: Padding(
-                        padding: const EdgeInsets.all(18),
-                        child: Column(
-                          crossAxisAlignment: CrossAxisAlignment.start,
-                          children: [
-                            const Text('Shift Summary', style: TextStyle(fontSize: 17, fontWeight: FontWeight.w800)),
-                            const SizedBox(height: 12),
-                            Text('Completed assignments: ${_metrics?['completed_assignments'] ?? 0}'),
-                            const SizedBox(height: 6),
-                            Text('Active queue: ${_metrics?['active_assignment_count'] ?? _assignments.length}'),
-                            const SizedBox(height: 6),
-                            Text('Transit GPS active: ${_trackingActive ? 'Yes (active trip)' : 'No (at rest)'}'),
-                          ],
-                        ),
-                      ),
-                    ),
-                  ],
-                ),
+      ),
       bottomNavigationBar: NavigationBar(
         selectedIndex: _tabIndex,
         onDestinationSelected: (i) => setState(() => _tabIndex = i),

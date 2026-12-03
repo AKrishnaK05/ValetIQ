@@ -130,8 +130,11 @@ void main() {
 
     expect(find.text('DL01AB1234'), findsOneWidget);
     expect(find.text('Accept Collection Task'), findsOneWidget);
-    expect(find.text('GPS: READY (PAUSED)'), findsOneWidget);
-    expect(find.text('SYNCED'), findsOneWidget);
+    expect(find.text('GPS: Ready (paused)'), findsOneWidget);
+    expect(find.text('Synced'), findsOneWidget);
+    expect(find.text('Available'), findsOneWidget);
+    expect(find.text('On break'), findsOneWidget);
+    expect(find.text('Off duty'), findsOneWidget);
   });
 
   testWidgets('CrewTaskDetailScreen handles failed OTP and confirms completion on valid OTP', (tester) async {
@@ -258,5 +261,185 @@ void main() {
     await tester.tap(find.text('Retry Upload'));
     await tester.pumpAndSettle();
     expect(find.text('Inspection photo uploaded cleanly.'), findsOneWidget);
+  });
+
+  testWidgets('Dashboard hydrates authoritative plate and Accept opens inspection directly', (tester) async {
+    var assignmentStatus = 'ASSIGNED';
+    final mock = MockClient((req) async {
+      if (req.url.path.endsWith('/ws-ticket')) {
+        return http.Response(jsonEncode({'detail': 'Offline'}), 503);
+      }
+      if (req.url.path.endsWith('/assignments')) {
+        return http.Response(
+          jsonEncode([
+            {
+              'assignment_id': 'a-99',
+              'session_id': 's-99',
+              'ticket_code': 'VIQ-9999',
+              'assignment_type': 'COLLECTION',
+              'assignment_status': assignmentStatus,
+              'session_status': 'COLLECTION_ASSIGNED',
+            }
+          ]),
+          200,
+        );
+      }
+      if (req.url.path.endsWith('/sessions/s-99')) {
+        return http.Response(
+          jsonEncode({
+            'session_id': 's-99',
+            'ticket_code': 'VIQ-9999',
+            'session_status': 'COLLECTION_ASSIGNED',
+            'registration_number': 'KA05CR9717',
+            'vehicle_model': 'Porsche 911',
+            'inspection_photo_urls': const [],
+          }),
+          200,
+        );
+      }
+      if (req.url.path.endsWith('/respond')) {
+        assignmentStatus = 'ACCEPTED';
+        return http.Response(jsonEncode({'assignment_status': 'ACCEPTED'}), 200);
+      }
+      return http.Response(
+        jsonEncode({
+          'availability_status': 'AVAILABLE',
+          'completed_assignments': 0,
+          'active_assignment_count': 1,
+          'gps_tracking_active': true,
+        }),
+        200,
+      );
+    });
+    final api = ValetApiClient(baseUrl: 'http://localhost:8000/api/v1', httpClient: mock);
+    api.accessToken = 'jwt';
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ValetTheme.daylightTheme(),
+        home: CrewDashboardScreen(
+          api: api,
+          locationService: StubCrewLocationService(status: CrewGpsPermissionState.granted),
+          mediaService: StubCrewMediaService(),
+          onLogout: () {},
+          isDark: false,
+          onToggleTheme: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('KA05CR9717'), findsOneWidget);
+    expect(find.text('GPS: Dispatch standby'), findsOneWidget);
+
+    await tester.tap(find.text('Accept Collection Task'));
+    await tester.pumpAndSettle();
+
+    expect(find.text('Vehicle inspection'), findsOneWidget);
+    expect(find.text('Vehicle Inspection & Receipt'), findsOneWidget);
+    expect(find.text('Accept Assignment'), findsNothing);
+    expect(find.text('Custom Fuel Level (%)'), findsNothing);
+  });
+
+  testWidgets('Offline empty state avoids false empty-queue assurance and disables availability edits', (tester) async {
+    var statusPatchCalled = false;
+    final mock = MockClient((req) async {
+      if (req.method == 'PATCH' && req.url.path.endsWith('/status')) {
+        statusPatchCalled = true;
+      }
+      throw Exception('Network unreachable');
+    });
+    final api = ValetApiClient(baseUrl: 'http://localhost:8000/api/v1', httpClient: mock);
+    api.accessToken = 'jwt';
+
+    await tester.pumpWidget(
+      MaterialApp(
+        theme: ValetTheme.nighttimeTheme(),
+        home: CrewDashboardScreen(
+          api: api,
+          locationService: StubCrewLocationService(status: CrewGpsPermissionState.granted),
+          mediaService: StubCrewMediaService(),
+          onLogout: () {},
+          isDark: true,
+          onToggleTheme: () {},
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    expect(find.text('Last confirmed: No active tasks'), findsOneWidget);
+    expect(find.text('Reconnect to check for new assignments.'), findsOneWidget);
+    expect(find.text('Reconnect to update availability.'), findsOneWidget);
+
+    await tester.tap(find.text('On break'));
+    await tester.pumpAndSettle();
+    expect(statusPatchCalled, isFalse);
+  });
+
+  testWidgets('Inspection form supports large system font and reveals Custom fuel input only when selected', (tester) async {
+    tester.view.physicalSize = const Size(320, 568);
+    tester.view.devicePixelRatio = 1.0;
+    addTearDown(tester.view.reset);
+
+    final mock = MockClient((req) async => http.Response(
+          jsonEncode({
+            'session_id': 's-1',
+            'ticket_code': 'VIQ-LONG-1234567890',
+            'session_status': 'COLLECTION_ASSIGNED',
+            'registration_number': 'KA05CR9717',
+            'vehicle_model': 'Porsche 911',
+            'inspection_photo_urls': const [],
+          }),
+          200,
+        ));
+    final api = ValetApiClient(baseUrl: 'http://localhost:8000/api/v1', httpClient: mock);
+    api.accessToken = 'jwt';
+
+    await tester.pumpWidget(
+      MediaQuery(
+        data: const MediaQueryData(textScaler: TextScaler.linear(1.5)),
+        child: MaterialApp(
+          theme: ValetTheme.daylightTheme(),
+          home: CrewTaskDetailScreen(
+            api: api,
+            mediaService: StubCrewMediaService(),
+            wsConnected: true,
+            assignment: CrewAssignment(
+              assignmentId: 'a-1',
+              sessionId: 's-1',
+              ticketCode: 'VIQ-LONG-1234567890',
+              assignmentType: 'COLLECTION',
+              assignmentStatus: 'ACCEPTED',
+            ),
+          ),
+        ),
+      ),
+    );
+    await tester.pumpAndSettle();
+
+    await tester.scrollUntilVisible(
+      find.text('Empty'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    expect(find.text('Empty'), findsOneWidget);
+    expect(find.text('Custom Fuel Level (%)'), findsNothing);
+    await tester.scrollUntilVisible(
+      find.text('Custom'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(find.text('Custom'));
+    await tester.pumpAndSettle();
+    await tester.tap(find.text('Custom'));
+    await tester.pumpAndSettle();
+    await tester.scrollUntilVisible(
+      find.text('Custom Fuel Level (%)'),
+      200,
+      scrollable: find.byType(Scrollable).first,
+    );
+    await tester.ensureVisible(find.text('Custom Fuel Level (%)'));
+    await tester.pumpAndSettle();
+    expect(find.text('Custom Fuel Level (%)'), findsOneWidget);
   });
 }

@@ -20,7 +20,7 @@ void main() {
                 vehicleModel: 'Tata Safari',
                 guidance: 'Facility A · Bay A-03',
               ),
-              const GpsPermissionBadge(granted: false, trackingActive: false),
+              const GpsPermissionBadge(state: GpsTrackingDisplayState.permissionNeeded),
               InspectionPresetChips(
                 options: const ['Empty/Low', '25%', '50%', '75%', '100%'],
                 selected: selectedFuel,
@@ -34,7 +34,7 @@ void main() {
     );
 
     expect(find.text('DL03ZZ9010'), findsOneWidget);
-    expect(find.text('GPS: PERMISSION NOT GRANTED'), findsOneWidget);
+    expect(find.text('GPS: Permission needed'), findsOneWidget);
     expect(find.text('Accept Task'), findsOneWidget);
 
     final btnBox = tester.getSize(find.byType(PrimaryTaskButton));

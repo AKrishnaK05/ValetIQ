@@ -2,6 +2,7 @@ import 'dart:async';
 import 'dart:convert';
 import 'dart:typed_data';
 import 'package:http/http.dart' as http;
+import 'package:http_parser/http_parser.dart';
 
 class ValetApiException implements Exception {
   ValetApiException(this.message, this.statusCode, {this.code});
@@ -201,7 +202,22 @@ class ValetApiClient {
     if (accessToken != null) {
       req.headers['Authorization'] = 'Bearer $accessToken';
     }
-    req.files.add(http.MultipartFile.fromBytes('file', bytes, filename: filename));
+    final lower = filename.toLowerCase();
+    final mediaType = lower.endsWith('.png')
+        ? MediaType('image', 'png')
+        : lower.endsWith('.webp')
+            ? MediaType('image', 'webp')
+            : (lower.endsWith('.jpg') || lower.endsWith('.jpeg'))
+                ? MediaType('image', 'jpeg')
+                : MediaType('application', 'octet-stream');
+    req.files.add(
+      http.MultipartFile.fromBytes(
+        'file',
+        bytes,
+        filename: filename,
+        contentType: mediaType,
+      ),
+    );
     final streamed = await _client.send(req);
     final res = await http.Response.fromStream(streamed);
     if (res.statusCode != 200) throw _buildError(res);
