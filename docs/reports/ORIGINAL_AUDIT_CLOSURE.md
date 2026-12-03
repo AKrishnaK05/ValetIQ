@@ -1,5 +1,7 @@
 # Original audit closure review
 
+Phase 7.1 located the consolidated Phase 5–6 commit and recovered access to Docker diagnostics. The integrated closure statuses remain open. [Recovery evidence](PHASE_07_1_RELEASE_RECOVERY_REPORT.md)
+
 The evidence below comes from the phase reports unless marked as a new Phase 7 check. “Verified historically” applies to the stated scope and configuration. Integrated release verification remains open for every finding from the [original audit](../audits/REPOSITORY_AUDIT.md).
 
 | Finding | Original severity | Implementation and evidence | Status and remaining risk |

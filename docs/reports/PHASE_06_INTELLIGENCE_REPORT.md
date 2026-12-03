@@ -25,7 +25,7 @@ Available synthetic Parquet marts reproduced the entire recorded JSON at its rep
 | Parking | 5.50% surrogate objective reduction. | Capacity input could exceed facility headroom and abstract tiers did not represent authorized slots. |
 | Dispatch | 5.85% estimated ETA reduction. | Estimated costs did not observe queue waits and staffing slots were unconstrained by actual remaining assignment capacity. |
 
-Demand, ETA and departure reruns took 7.0, 3.0 and 7.1 seconds, respectively. Both optimizer reruns took 0.33 seconds combined. [Legacy reproduction record](../../data/warehouse/phase06-verification/legacy-reproduction.json)
+Demand, ETA and departure reruns took 7.0, 3.0 and 7.1 seconds, respectively. Both optimizer reruns took 0.33 seconds combined. [Legacy reproduction record](assets/phase06/legacy-reproduction.json)
 
 ## Point-in-time research and results
 
@@ -33,7 +33,7 @@ Seed 42 across 56 simulated days yielded 906 sessions and 10,059 pre-normalizati
 
 Primary split boundaries were May 29, June 12 and June 26, 2025 UTC. Train / validation / test rows were demand 1,912 / 1,336 / 1,336, ETA 422 / 222 / 232, and departure 1,512 / 809 / 819. Evaluation also ran an earlier fixed-origin fit with May 18, May 25 and June 8 cutoffs, independently of the primary held-out cohort. Demand and departure early stopping use validation only. ETA uses a fixed training fit and an independent validation residual interval. Explicit unknown facility values are retained in evaluation slices. Venue, zero-demand, peak and facility/workload results are in the manifest.
 
-The earlier-origin demand model recorded MAEs of 0.155, 0.263 and 0.428 for 30, 60 and 120 minutes. [Earlier-origin manifest](../../data/warehouse/phase06-verification/models-earlier-fold/manifest.json)
+The earlier-origin demand model recorded MAEs of 0.155, 0.263 and 0.428 for 30, 60 and 120 minutes. [Earlier-origin manifest](assets/phase06/earlier-origin-model-manifest.json)
 
 | Demand horizon | LightGBM MAE | RMSE | WAPE | Bias | Historical mean / calendar / seasonal / rolling MAE |
 | --- | ---: | ---: | ---: | ---: | ---: |
@@ -47,7 +47,7 @@ ETA measures retrieval request to vehicle ready. LightGBM MAE was 283.05 s, RMSE
 
 Departure predicts the arrival of a retrieval request while the vehicle is parked. Complete future windows and risk-set membership are required. The LightGBM ROC-AUCs were 0.704, 0.712 and 0.686. PR-AUC was 0.119, 0.234 and 0.521. Brier scores were 0.058, 0.111 and 0.201. Elapsed-time baseline ROC-AUC was 0.762, 0.727 and 0.669. Threshold 0.5 selected zero positive predictions at 15 and 30 minutes. At 60 minutes precision was 0.577 and recall 0.234. No operational probabilities or uncertainty bounds were approved.
 
-Repeated training produced identical manifests for every model and metric group, including all seven native artifact checksums. Native format loading verifies trusted manifest, file hash and ordered features. Historical Joblib remains for audit outside the application image. [Primary measured manifest](../../data/warehouse/phase06-verification/models-final/manifest.json) · [Feature contract and model cards](../architecture/INTELLIGENCE_FEATURE_CONTRACT.md)
+Repeated training produced identical manifests for every model and metric group, including all seven native artifact checksums. Native format loading verifies trusted manifest, file hash and ordered features. Historical Joblib remains for audit outside the application image. [Primary measured manifest](assets/phase06/primary-model-manifest.json) · [Feature contract and model cards](../architecture/INTELLIGENCE_FEATURE_CONTRACT.md)
 
 ## Operational advisory and simulation
 
@@ -73,7 +73,7 @@ Each result shows mean completed vehicles / mean replication P95 retrieval secon
 
 Collection wait is arrival to service start. Retrieval duration is request to readiness among served cases. SLA uses served eligible retrievals within 300 seconds. Utilization uses parked custody space-seconds over active physical space-seconds, and staff on-shift busy seconds over scheduled availability. Unserved is arrivals minus completions. Queue maxima combine outstanding collection and retrieval work.
 
-The model treats the optimized policy as a joint scheduling change. It also prioritizes retrieval over intake where matches exist. Under event surge, mean collection wait worsened from 362.22 to 986.95 seconds. Under reduced staffing it worsened from 365.53 to 697.53 seconds. These trade-offs prevent attributing improvements to the optimizer alone or interpreting them as live benefits. The first simulation run exposed a double-selection bug when an intake consumed a worker reserved by the retrieval match. The dispatch loop now prevents that, and both optimized and simple policies have reproducibility checks. All 180 measured runs completed without a resource consistency check failing. [Full scenario configurations and results](../../data/warehouse/phase06-verification/simulation.json)
+The model treats the optimized policy as a joint scheduling change. It also prioritizes retrieval over intake where matches exist. Under event surge, mean collection wait worsened from 362.22 to 986.95 seconds. Under reduced staffing it worsened from 365.53 to 697.53 seconds. These trade-offs prevent attributing improvements to the optimizer alone or interpreting them as live benefits. The first simulation run exposed a double-selection bug when an intake consumed a worker reserved by the retrieval match. The dispatch loop now prevents that, and both optimized and simple policies have reproducibility checks. All 180 measured runs completed without a resource consistency check failing. [Full scenario configurations and results](assets/phase06/simulation.json)
 
 ## Verification and performance
 

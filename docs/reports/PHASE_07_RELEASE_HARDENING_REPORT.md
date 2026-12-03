@@ -1,5 +1,7 @@
 # Phase 7 release hardening report
 
+The disposition below records Phase 7 preflight. Phase 7.1 found the consolidated engineering commit and a reachable Docker engine. Integrated acceptance remains pending. [Recovery report](PHASE_07_1_RELEASE_RECOVERY_REPORT.md)
+
 ## Release disposition
 
 **Acceptance blocked.** Engineering Phases 1–4 and frontend Gate 1 were available as commits. Phase 5 and 6 files were modified or untracked on the engineering branch. The frontend Android runtime report describes fixes beyond its current commit, and the final Phase 4–6 frontend contract integrations have no identified checkpoint. The two available HEADs were tested in separate temporary clones from Git objects. Combining them would omit the changes required for this release.

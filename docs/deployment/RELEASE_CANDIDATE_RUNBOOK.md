@@ -2,7 +2,9 @@
 
 ## Source gate
 
-Obtain the reviewed Phase 5 and 6 engineering commit IDs and a reviewed frontend commit containing its runtime fixes and final contract integration. Record the full IDs, verify ancestry, inspect the merge base and overlapping paths, and review the integration patch in a third checkout. The engineering and frontend worktrees remain independent. Use a clean checkout of the reviewed integration commit for acceptance. The [Phase 7 report](../reports/PHASE_07_RELEASE_HARDENING_REPORT.md) records the two currently available source checkpoints.
+Review engineering commit `56c498326614738afb26a7eb204814ab8c4ea2a4` and the proposed evidence-only follow-up before selecting the engineering parent. The observed frontend commit `082ab75061216392e2b23e6a224e10cb523b0681` still omits the required Crew media source. Wait for an explicitly approved frontend handoff. [Checkpoint inventory](../reports/PHASE_07_1_RELEASE_RECOVERY_REPORT.md)
+
+Record the full approved engineering and frontend commit IDs, verify ancestry, inspect the merge base and overlapping paths, and review the integration patch in a third checkout. The engineering and frontend worktrees remain independent. Use a clean checkout of the reviewed integration commit for acceptance.
 
 ## Workstation and build inputs
 

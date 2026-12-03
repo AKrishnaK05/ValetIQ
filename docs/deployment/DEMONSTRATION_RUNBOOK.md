@@ -2,6 +2,8 @@
 
 Use a clean, reviewed integration checkout and the private disposable deployment in the [release candidate runbook](RELEASE_CANDIDATE_RUNBOOK.md). Phase 7 has not accepted a combined build. Historical results can be presented with their individual provenance.
 
+Phase 7.1 restored visibility into Docker and identified existing ValetIQ and lakehouse workloads. Allocate a separate project and unused loopback ports for the rehearsal. The engineering and frontend approval gates remain open. [Recovery diagnostics](../reports/PHASE_07_1_RELEASE_RECOVERY_REPORT.md)
+
 1. Start the core stack and seed a synthetic venue and staff account. Check readiness and verify the Guest QR resolves to that venue in a browser. Use a new synthetic vehicle registration.
 2. In Command, select the venue and verify the matching ticket appears. Assign eligible Crew using the authorized workflow. Record the actual clients and distinct account roles.
 3. In Crew, accept collection, inspect the vehicle and upload a synthetic image. Verify the photo is private, confirm receipt and parking, and verify Command and Guest agree with the authoritative state.
