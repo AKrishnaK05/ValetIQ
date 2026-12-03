@@ -13,8 +13,10 @@ from app.models.enums import SessionStatus, SpaceOccupancy, UserRole, ValetAvail
 from app.models.operations import Review, ValetSession, ValetTip
 from app.models.tenancy import BusinessFacilityLink, ParkingSpace
 from app.models.users import User, ValetStaff
+from app.api.v1.warehouse import router as warehouse_router
 
 router = APIRouter(prefix="/analytics", tags=["Analytics"])
+router.include_router(warehouse_router)
 
 
 @router.get("/live-summary")
@@ -27,7 +29,8 @@ async def get_live_summary(
     if target_biz:
         assert_business_access(current_user, target_biz)
 
-    sess_stmt = select(ValetSession.session_status, func.count(ValetSession.session_id)).group_by(ValetSession.session_status)
+    sess_stmt = (select(ValetSession.session_status, func.count(ValetSession.session_id))
+                 .where(ValetSession.is_synthetic.is_(False)).group_by(ValetSession.session_status))
     if target_biz:
         sess_stmt = sess_stmt.where(ValetSession.business_id == target_biz)
     status_counts = {st.value: int(cnt) for st, cnt in (await db.execute(sess_stmt)).all()}
@@ -77,29 +80,29 @@ async def get_historical_summary(
     current_user: User = Depends(require_roles(UserRole.SUPER_ADMIN, UserRole.BUSINESS_ADMIN)),
     db: AsyncSession = Depends(get_db),
 ):
-    target_biz = business_id or current_user.business_id
-    if target_biz:
-        assert_business_access(current_user, target_biz)
+    target_biz = tenant_scope(current_user, business_id)
 
     comp_stmt = select(
         func.count(ValetSession.session_id),
         func.avg(ValetSession.total_parking_duration_sec),
         func.avg(ValetSession.total_retrieval_time_sec),
-    ).where(ValetSession.session_status == SessionStatus.COMPLETED)
+    ).where(ValetSession.session_status == SessionStatus.COMPLETED, ValetSession.is_synthetic.is_(False))
     if target_biz:
         comp_stmt = comp_stmt.where(ValetSession.business_id == target_biz)
     total_comp, avg_park, avg_ret = (await db.execute(comp_stmt)).one()
 
-    rev_stmt = select(func.count(Review.review_id), func.avg(Review.overall_rating))
+    rev_stmt = (select(func.count(Review.review_id), func.avg(Review.overall_rating))
+                .join(ValetSession, Review.session_id == ValetSession.session_id)
+                .where(ValetSession.is_synthetic.is_(False)))
     if target_biz:
         rev_stmt = rev_stmt.where(Review.business_id == target_biz)
     rev_cnt, avg_rating = (await db.execute(rev_stmt)).one()
 
-    tip_stmt = select(func.count(ValetTip.tip_id), func.coalesce(func.sum(ValetTip.amount), 0.0))
+    tip_stmt = (select(func.count(ValetTip.tip_id), func.coalesce(func.sum(ValetTip.amount), 0.0))
+                .join(ValetSession, ValetTip.session_id == ValetSession.session_id)
+                .where(ValetSession.is_synthetic.is_(False)))
     if target_biz:
-        tip_stmt = tip_stmt.join(ValetSession, ValetTip.session_id == ValetSession.session_id).where(
-            ValetSession.business_id == target_biz
-        )
+        tip_stmt = tip_stmt.where(ValetSession.business_id == target_biz)
     tip_cnt, tip_sum = (await db.execute(tip_stmt)).one()
 
     return {

@@ -9,7 +9,6 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import numpy as np
-from scipy.optimize import linear_sum_assignment
 
 
 @dataclass
@@ -39,6 +38,8 @@ def _task_eta_sec(task: RetrievalTask, valet: ValetCandidate, slot_index: int) -
 def assign_fcfs_baseline(
     tasks: list[RetrievalTask],
     valets: list[ValetCandidate],
+    *,
+    capacity: int | None = None,
 ) -> dict:
     loads = {v.valet_id: v.active_tasks for v in valets}
     loc = {v.valet_id: v.current_facility_id for v in valets}
@@ -47,9 +48,12 @@ def assign_fcfs_baseline(
     etas = []
 
     for task in tasks:
+        eligible = [v for v in valets if capacity is None or loads[v.valet_id]<capacity]
+        if not eligible:
+            break
         # FCFS picks valet with lowest current load (breaking ties by same facility)
         chosen = min(
-            valets,
+            eligible,
             key=lambda v: (loads[v.valet_id], 0 if loc[v.valet_id] == task.facility_id else 1, v.speed_multiplier),
         )
         slot_idx = loads[chosen.valet_id] - chosen.active_tasks
@@ -74,6 +78,8 @@ def assign_bipartite_optimized(
     valets: list[ValetCandidate],
     max_slots_per_valet: int = 4,
     imbalance_penalty: float = 95.0,
+    *,
+    capacity: int | None = None,
 ) -> dict:
     """
     Expands each valet into progressive workload slots (k = 0..K-1) with convex
@@ -85,7 +91,8 @@ def assign_bipartite_optimized(
     needed_slots = max(max_slots_per_valet, (len(tasks) // max(len(valets), 1)) + 2)
     slot_pool: list[tuple[ValetCandidate, int]] = []
     for v in valets:
-        for k in range(needed_slots):
+        slots = needed_slots if capacity is None else max(0,capacity-v.active_tasks)
+        for k in range(slots):
             slot_pool.append((v, k))
 
     cost_matrix = np.zeros((len(tasks), len(slot_pool)), dtype=float)
@@ -99,7 +106,14 @@ def assign_bipartite_optimized(
             eta_matrix[i, j] = eta
             cost_matrix[i, j] = task.priority_weight * eta + fairness_pen
 
-    row_ind, col_ind = linear_sum_assignment(cost_matrix)
+    try:
+        from scipy.optimize import linear_sum_assignment
+
+        row_ind, col_ind = linear_sum_assignment(cost_matrix)
+    except (ImportError, ValueError, RuntimeError):
+        if capacity is None:
+            raise
+        return {**assign_fcfs_baseline(tasks,valets,capacity=capacity),"fallback_reason":"solver_unavailable"}
     loads = {v.valet_id: v.active_tasks for v in valets}
     assignments = []
     etas = []

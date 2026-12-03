@@ -1,0 +1,25 @@
+# Intelligence feature and model contract
+
+Version `pit-1`. Operational rules use committed operational records. Research training uses canonical, explicitly synthetic event exports. No scheduled task trains models on customer data. The discrete-event simulator is a separate scenario source.
+
+## Point-in-time clock and feature schema
+
+| Model or rule | Feature and type | Source and entity key | Decision-time availability and missing behavior |
+| --- | --- | --- | --- |
+| Demand | `utc_hour` integer 0–23, `utc_weekday` integer 0–6 | UTC origin for a venue | Derived at decision time. Timestamp must be timezone-aware. |
+| Demand | `recent_hour`, `previous_day`, `previous_week` integer counts | Venue request occurrences and availability timestamps | Count the hour ending at origin, origin minus one day, or origin minus seven days. Interval is (left, right]. Count only events available by origin. Research uses simulated recording time and starts after eight warm-up days. Serving uses Gold arrival ingestion available at the latest successful publication. Empty observed hours yield zero and insufficient publication history yields unavailable. Both paths call the same feature function and ordering. The operational rule consumes the recent-hour count. |
+| ETA research | UTC hour and weekday, integer `recent_requests_10m` | Request origin and prior visible retrieval requests for one business | Count strictly before the target request. Avoid concurrently assigned valet outcomes, reconstructed present-day staff, location and synthetic weather. The last confirmed parking facility known by origin labels baseline and facility slices, with an explicit unknown bucket. |
+| ETA serving | Nonnegative walking and driving seconds | Active business-to-facility link for the occupied assignment belonging to an authorized session | Project configured link estimates at request time. No historical feature parity for these Type 1 link values is assumed. Missing link or assignment yields unavailable; explicit manual values are hypothetical. |
+| Departure research | UTC hour, weekday, elapsed parked minutes as integers | Known park event and checkpoint for the same session | Start after parking is known. Stop at retrieval request. Filter competing terminal events with no request. No customer segments, post-outcome features, or automatic retrieval. |
+
+Demand labels count arrivals in (origin, origin + 30/60/120 minutes], for the same venue. The observation end is exclusive. A 120-minute window must finish before its split boundary. If a future event is known to have arrived after that split, remove the example from that split. Research labels use controlled export completeness. Unobserved horizons are excluded rather than treated as zero.
+
+ETA predicts request to vehicle-ready elapsed seconds at retrieval request. Exclude negative, cancelled and incomplete outcomes. The label becomes available at readiness recording. The held-out cohort is conditional on recorded completions. Departure predicts a future retrieval request, not physical handover. A risk-set checkpoint needs evidence the vehicle was parked and a complete lookahead. It can include vehicles whose handover stays incomplete. Final observation censoring is excluded. A cancellation lacking an event cannot be reconstructed from event-only input.
+
+Splits use chronological UTC decision and label windows, with no overlapping future labels across boundaries. Demand and departure use the validation interval for early stopping. ETA fits a fixed-size model on training only and uses validation for a split residual interval. Held-out coverage is measured rather than assumed. Sessions can contribute multiple risk-set rows within a window. Dependence within a session limits inference from aggregate sample counts. No learned categorical transformer is fitted across split boundaries.
+
+## Model cards and artifact policy
+
+The two deployed estimators are deterministic rules. The rolling-hour extrapolation can undercount due to ingestion lag and has no calibrated interval. The configured travel estimator omits observed queue delay. Neither rule changes a custody decision. The seven LightGBM models are research-only. Their evaluation compares synthetic outcomes with baselines and dose-specific slices, with no claim about commercial performance. Demand predictions are clipped to nonnegative values and cumulative maxima impose horizon coherence. The same cumulative rule applies to departure probability. Report the observed coverage and residuals for ETA without extrapolating to business use.
+
+Historical Joblib bundles remain for audit. The running backend does not deserialize them. Research inference verification uses LightGBM’s native text format, checks the trusted manifest and SHA-256, and requires matching ordered model features. Create a new output directory for every release. Native replay uses the matching package versions from the manifest. To roll back a research experiment, select the previous verified directory and verify it again. No artifact path is accepted by the API, and no research training command installs an operational model.

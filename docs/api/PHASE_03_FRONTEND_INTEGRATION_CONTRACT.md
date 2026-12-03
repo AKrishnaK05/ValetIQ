@@ -31,7 +31,7 @@ All examples use synthetic IDs and placeholders. The columns below show request 
 | GET `/api/v1/facilities/{id}/spaces?available_only=true` | Linked staff for available inventory. Full roster needs platform or facility-management scope | 200 `[{"space_id":"space-a","facility_id":"facility-a","zone":"A","row_label":"1","slot_number":"01","vehicle_size_compatibility":"STANDARD","occupancy_status":"AVAILABLE"}]`. Linked-only full roster returns 403. |
 | POST `/api/v1/facilities/{id}/spaces/bulk` | Platform or owning admin/manager `{"zone":"A","row_label":"1","start_slot":1,"end_slot":4,"vehicle_size_compatibility":"STANDARD"}` | 201 `{"facility_id":"facility-a","created_count":4,"space_ids":["space-a"]}` (example ID abbreviated). 400 invalid range, 403 outside scope. |
 | GET `/api/v1/analytics/live-summary?business_id=venue-a`, `/historical?business_id=venue-a` under the same analytics prefix | Scoped admin bearer | 200 existing aggregate shapes, for example `{"vehicles_parked":4}` or `{"tip_count":1,"total_tips_inr":100}`. 403 cross-venue. |
-| POST `/api/v1/ml/predict/demand` | Scoped admin `{"business_id":"venue-a","business_type":"CAFE","hour":18}` | 200 forecast such as `{"expected_60m":3.1,"predicted_at":"2026-01-01T18:00:00Z"}`. 403 another venue. Other prediction/scenario inputs remain as declared in OpenAPI. |
+| Intelligence | Scoped admin for demand and scenario routes | Use the [Phase 6 Intelligence contract](PHASE_06_INTELLIGENCE_CONTRACT.md) for supported inputs, source metadata and unavailable responses. |
 
 ## Realtime
 

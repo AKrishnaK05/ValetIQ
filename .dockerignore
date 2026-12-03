@@ -8,8 +8,8 @@
 !backend/app/**
 !machine_learning/__init__.py
 !machine_learning/inference.py
+!machine_learning/point_in_time.py
 !machine_learning/optimization/*.py
-!machine_learning/artifacts/*.joblib
 !frontend/admin_dashboard/index.html
 !frontend/admin_dashboard/package.json
 !frontend/admin_dashboard/package-lock.json
@@ -33,6 +33,13 @@
 !data_engineering/*.py
 !data_engineering/kafka/*.py
 !data_engineering/spark/*.py
+!data_engineering/warehouse/
+!data_engineering/warehouse/*.py
+!data_engineering/warehouse/*.sql
+!data_engineering/airflow/
+!data_engineering/airflow/dags/
+!data_engineering/airflow/dags/*.py
+!infrastructure/docker/airflow.Dockerfile
 !infrastructure/docker/nginx.conf
 
 # Keep local files out even when they sit under an included source directory.

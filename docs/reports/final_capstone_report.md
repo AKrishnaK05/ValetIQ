@@ -1,23 +1,31 @@
-# ValetIQ — Final Capstone Technical Report
+﻿# ValetIQ capstone technical report
 
-## 1. Executive Summary
-**ValetIQ** is an end-to-end **Intelligent Valet Parking & Multi-Facility Operations Platform** built across 9 engineering phases. Unlike parking reservation apps, ValetIQ orchestrates real-time vehicle custody transfer, remote shared-facility slot allocation, dynamic valet dispatch, zero-app WhatsApp customer interaction, data lakehouse streaming/batch pipelines, machine learning forecasting/prediction, mathematical optimization, and Power BI analytics.
+## Problem and motivation
 
-## 2. Architecture & Implemented Subsystems
-1. **Operational Backend (`backend/`):** Modular FastAPI + SQLAlchemy 2.x + PostgreSQL/SQLite + Redis + WebSockets, enforcing RBAC, tenant isolation, atomic slot locking (`uq_active_space_assignment`), CSPRNG HMAC-hashed OTP handover, Admin PIN emergency overrides, active-transit-only GPS, reviews, and online valet tipping.
-2. **Zero-App Customer Experience (`whatsapp/`):** Dual `MockWhatsAppAdapter` (+ browser simulator at `/simulator`) and `MetaCloudAdapter` connected to a Redis conversational FSM supporting QR onboarding, saved-vehicle lists, unrestricted retrieval, scheduled/cancelled reminders, OTP delivery, reviews, and valet tips.
-3. **Staff & Admin Applications (`frontend/`):**
-   - `frontend/valet_app/` (Flutter): Assignment queue, inspection checklist, slot guidance, OTP verification, and active-transit GPS loop.
-   - `frontend/admin_dashboard/` (React + TypeScript + Vite): Live WebSocket operations board, facility occupancy bars, workforce GPS monitor, offline retrieval & PIN handover overrides, and analytics.
-4. **Synthetic Operational Simulator (`data_generation/`):** Seeded chronological discrete-event simulator (`seed=42`, 548 days) generating **15 validated datasets** (`35` businesses, `55` remote facilities, `3,519` spaces, `216` valets, `8,000` customers, `10,000` vehicles, `120,928` sessions, `46,783` reviews, `1,343,903` events) with `0` slot overlaps, `0` temporal violations, and `-0.8427` retrieval wait vs. satisfaction correlation.
-5. **Data Engineering Lakehouse (`data_engineering/`):** Transactional Outbox Relay -> Kafka/File Stream -> Spark Structured Streaming -> PySpark Medallion Lake (`Bronze -> Silver -> Gold`) -> 7-Dimension / 5-Fact Star Schema Warehouse (`all_checks_passed: true`; deduplicated `1,343,903 -> 1,339,111` events) + Airflow DAG.
-6. **Machine Learning & Optimization (`machine_learning/`):**
-   - **Model 1 (Demand Forecasting):** LightGBM 120m WAPE `0.8658` vs. `1.3258` Seasonal Naive (`76,440` held-out test rows).
-   - **Model 2 (Retrieval ETA + P90):** LightGBM MAE `0.7174 min` vs. `2.1099 min` baseline (`19,265` test rows; `89.26%` P90 empirical coverage).
-   - **Model 3 (Departure Likelihood):** LightGBM ROC-AUC `0.8408` at 60m (`48,243` test rows).
-   - **Optimization:** HiGHS MIP parking allocation reduced batch cost by `5.5%`; Bipartite Hungarian valet dispatch reduced avg retrieval ETA by `5.85%` and p95 ETA from `1,165.24s -> 941.81s`.
-7. **Business Intelligence & NLP (`analytics/`):** PostgreSQL `dw` views, DAX measures, Power BI dataset exports (`bi_ml_demand_forecasts.csv` with `76,440` rows), and NLP review insights (`46,783` reviews; `4.80★` for 0–5m waits vs `3.41★` for 15m+ waits).
-8. **Verification & Containerization (`infrastructure/`):**
-   - Pytest Suite: **`7/7` passed** (Auth/RBAC, 12-step lifecycle, concurrent slot-locking stress test, OTP/overrides, WhatsApp E2E, ML/optimization APIs, upload security).
-   - Load Benchmark: `POST /sessions` p95 `28.31 ms` (`38.78 req/s`); `POST /ml/predict/retrieval-time` p95 `17.27 ms`.
-   - Frontend Checks: React `tsc -b && vite build` passed; Flutter `analyze` (`0` issues) & `test` (`1/1` passed).
+A venue that sends vehicles to shared remote facilities must track who holds each vehicle, which space is reserved, and when a guest can safely collect it. ValetIQ explores how transactional custody, event-driven reporting, and bounded planning assistance can support that workflow. The academic evaluation uses reproducible synthetic data and controlled service experiments.
+
+The design draws on transactional consistency for authoritative state, event sourcing techniques for replayable analytics, chronological model validation for time-dependent features, and paired discrete-event simulation for comparing policies under the same workload. The engineering reports describe how each method was applied to this project.
+
+## Workflow and security
+
+Guest opens the venue QR in a browser, registers a vehicle and receives a scoped ticket. Command tracks sessions, facilities and staff. Crew accepts the collection assignment, performs inspection, uploads private media, receives the vehicle and confirms parking. A retrieval request creates new work. After Crew marks the vehicle ready, Guest can display its pickup code, and assigned Crew can complete handover with it. A reasoned, PIN-protected override is audited. Guest can submit feedback after completion.
+
+FastAPI enforces role, venue, facility and assignment scope. PostgreSQL transactions, locks and uniqueness constraints protect assignment and custody. Redis supplies rate limiting and realtime signals. Single-use expiring WebSocket tickets authenticate subscriptions and clients fetch current REST state after disconnects. Media reads require authorization and responses use private caching controls. [Phase 3 report](PHASE_03_SECURITY_REPORT.md)
+
+## Data architecture
+
+PostgreSQL commits custody and its outbox event together. A relay sends events to Kafka, records individual broker acknowledgements and retries unpublished rows. Spark Structured Streaming consumes Kafka into a checkpointed local sink. Bronze retains broker deliveries, including repeats. Silver deduplicates logical event identifiers and quarantines invalid data through the stream contract. The Phase 5 publisher builds typed PostgreSQL Gold tables and commits accepted quality checks and publication state together. Airflow schedules finite publication runs in an independent metadata database. The Power BI CSV refresh source was reconciled in Phase 5. Desktop artifact creation and rendering remain pending. [Phase 4 evidence](PHASE_04_EVENT_STREAMING_REPORT.md) · [Phase 5 evidence](PHASE_05_ANALYTICAL_PLATFORM_REPORT.md)
+
+## Experimental methodology and results
+
+The original historical dataset is synthetic. Phase 7 verified 120,928 session rows and 1,343,903 event rows from local Parquet footers. These counts describe data size. The corrected Phase 6 model study used a separate seeded cohort with 906 sessions and 9,144 unique canonical events, point-in-time feature availability, purged chronological splits and an independent earlier-origin fit. The primary held-out retrieval cohort included 232 completed retrievals. The target was elapsed seconds from retrieval request to vehicle ready.
+
+The facility mean achieved **162.31 seconds MAE**, compared with **283.05 seconds** for LightGBM. Earlier favorable results used historical feature values that differed from available serving inputs, and the older demand targets used approximations and incomplete future windows. The corrected study supersedes those results as the current evaluation. Simpler demand baselines also performed better at some horizons. Trained models remain research-only. The operational linked travel estimate excludes queue and handover time and carries no validated interval. [Phase 6 methodology and results](PHASE_06_INTELLIGENCE_REPORT.md)
+
+## Simulation and optimization
+
+The simulation compared policies on paired pre-generated workloads across recorded scenario definitions and seeds. The 180 measured runs track intake and retrieval wait, retrieval tail latency, SLA compliance, queue lengths, workload and facility capacity. Under event surge, average collection wait increased from **362.22 to 986.95 seconds**. Under reduced staffing it increased from **365.53 to 697.53 seconds**. The experiment changes scheduling and retrieval priority together, so those outcomes cannot be attributed to the solver alone. They support retaining bounded advisory and shadow behavior. Existing transactions retain authority over assignment, reservations, custody and handover. [Simulation tables and configuration](PHASE_06_INTELLIGENCE_REPORT.md)
+
+## Reliability evidence and limitations
+
+Disposable historical runs exercised PostgreSQL migration and restore, secure custody, Kafka backlog recovery, Spark checkpoint recovery, and preservation of the preceding Gold publication during quality and transaction failures. Phase 7 fast regression on the committed Phase 4 source passed 24 tests. Integrated release checks, historical-data workload timings, physical Android validation and Power BI Desktop rendering remain open. Workstation experiments provide no commercial service validation. Future evaluation should focus on concurrent shared-facility fairness, live calibration, integrated recovery and realistic physical-device operation. [Phase 7 release evidence](PHASE_07_RELEASE_HARDENING_REPORT.md)

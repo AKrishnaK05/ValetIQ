@@ -1,5 +1,5 @@
-# Direct runtime dependencies for serving the checked-in models and solvers.
-# Training uses its own workflow.
+# Numerical stack for the bounded optimizers and local evaluation suites.
+# The operational backend does not load trained model artifacts.
 lightgbm==4.6.0
 scikit-learn==1.7.2
 scipy==1.16.3

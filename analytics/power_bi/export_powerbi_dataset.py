@@ -1,8 +1,4 @@
-"""
-Power BI Analytical Mart Exporter:
-Exports clean star-schema CSVs + ML Forecast & Staffing Recommendation tables
-into `analytics/power_bi/datasets/` for zero-friction Power BI Desktop import.
-"""
+"""Export the legacy generated research marts. The operational export is data_engineering.warehouse.export_bi."""
 
 from __future__ import annotations
 

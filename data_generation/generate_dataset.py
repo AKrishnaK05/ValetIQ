@@ -112,7 +112,8 @@ def main() -> None:
             df.to_parquet(out_dir / f"{name}.parquet", index=False)
         print(f"  Exported {name}: {len(df):,} rows")
 
-    stats_path = Path("data/data_dictionary/dataset_statistics.json")
+    stats_path = (out_dir / "dataset_statistics.json" if cfg["output"].get("statistics_in_output")
+                  else Path("data/data_dictionary/dataset_statistics.json"))
     stats = validate_all(tables, stats_path)
     elapsed = time.perf_counter() - t0
     print(f"[ValetIQ DataGen] Validation passed={stats['validation_passed']} in {elapsed:.2f}s")

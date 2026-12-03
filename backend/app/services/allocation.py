@@ -6,14 +6,11 @@ Enforces strict slot mutual exclusion via row locking + partial unique index.
 
 from __future__ import annotations
 
-import asyncio
 from datetime import datetime, timezone
 from sqlalchemy import func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
-from app.core.config import get_settings
 from app.core.exceptions import ConflictError
-from app.core.middleware import metrics
 from app.models.enums import (
     FacilityStatus,
     ParkingAssignmentStatus,
@@ -21,7 +18,7 @@ from app.models.enums import (
     VehicleSize,
 )
 from app.models.operations import ParkingAssignment
-from app.models.tenancy import Business, BusinessFacilityLink, ParkingFacility, ParkingSpace
+from app.models.tenancy import BusinessFacilityLink, ParkingFacility, ParkingSpace
 
 
 COMPATIBLE_SIZES: dict[VehicleSize, tuple[VehicleSize, ...]] = {
@@ -56,34 +53,6 @@ async def allocate_parking_space(
     allowed_sizes = COMPATIBLE_SIZES[vehicle_size]
     candidates: list[tuple[float, BusinessFacilityLink, ParkingFacility, ParkingSpace]] = []
 
-    # Optional ML-assisted departure horizon weighting (150ms timeout + deterministic fallback)
-    settings = get_settings()
-    stay_dist_weight = 1.0
-    alloc_method = "GREEDY"
-    if settings.ML_ENABLED:
-        try:
-            biz = (await db.execute(select(Business).where(Business.business_id == business_id))).scalar_one_or_none()
-            from machine_learning.inference import predict_departure
-
-            now = datetime.now(timezone.utc)
-            dep = await asyncio.wait_for(
-                asyncio.to_thread(
-                    predict_departure,
-                    {
-                        "business_type": biz.business_type.value if biz else "RESTAURANT",
-                        "arrival_hour": now.hour,
-                        "day_of_week": ((now.weekday() + 1) % 7) + 1,
-                        "elapsed_min": 60,
-                    },
-                ),
-                timeout=settings.ML_INFERENCE_TIMEOUT_MS / 1000.0,
-            )
-            if dep.get("model_source") != "deterministic_fallback":
-                stay_dist_weight = 0.7 + 0.8 * float(dep.get("prob_60m", 0.5))
-                alloc_method = "ML_WEIGHTED_OPTIMIZED"
-        except Exception:
-            metrics.ml_fallbacks += 1
-
     for link, fac in link_rows:
         # Compute live occupancy ratio for congestion balancing
         occ_stmt = select(func.count(ParkingSpace.space_id)).where(
@@ -113,10 +82,10 @@ async def allocate_parking_space(
         if space is None:
             continue
 
-        # Weighted cost: ML stay-adjusted distance + hourly cost + high-occupancy penalty + size exact-fit bonus
+        # Weighted cost: Distance + hourly cost + high-occupancy penalty + size exact-fit bonus
         congestion_penalty = 500.0 * max(0.0, occ_ratio - 0.85)
         fit_penalty = 0.0 if space.vehicle_size_compatibility == vehicle_size else 35.0
-        score = stay_dist_weight * float(link.distance_meters) + 2.5 * float(fac.base_hourly_cost) + congestion_penalty + fit_penalty
+        score = float(link.distance_meters) + 2.5 * float(fac.base_hourly_cost) + congestion_penalty + fit_penalty
         candidates.append((score, link, fac, space))
 
     if not candidates:
@@ -133,7 +102,7 @@ async def allocate_parking_space(
         session_id=session_id,
         facility_id=best_fac.facility_id,
         space_id=best_space.space_id,
-        allocation_method=alloc_method,
+        allocation_method="GREEDY",
         allocation_score=round(best_score, 2),
         status=ParkingAssignmentStatus.RESERVED,
         assigned_at=datetime.now(timezone.utc),

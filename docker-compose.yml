@@ -92,6 +92,7 @@ services:
     environment:
       <<: *app-environment
       STREAMING_ENABLED: ${STREAMING_ENABLED:-false}
+      WAREHOUSE_ENABLED: ${WAREHOUSE_ENABLED:-false}
     volumes:
       - media_data:/app/uploads
       - stream_status:/status:ro
@@ -218,19 +219,54 @@ services:
     volumes:
       - minio_data:/data
 
+  airflow_metadata:
+    image: postgres:15-alpine
+    profiles: [airflow, full]
+    networks: [operational]
+    environment:
+      POSTGRES_DB: airflow
+      POSTGRES_USER: airflow
+      POSTGRES_PASSWORD: ${AIRFLOW_DB_PASSWORD:-local_airflow_metadata}
+    volumes:
+      - airflow_metadata:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -h 127.0.0.1 -U airflow -d airflow"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
   airflow:
-    image: apache/airflow:2.9.2-python3.11
+    build:
+      context: .
+      dockerfile: infrastructure/docker/airflow.Dockerfile
     profiles: [airflow, full]
     command: standalone
+    networks: [operational, ingress]
     environment:
       AIRFLOW__CORE__EXECUTOR: LocalExecutor
       AIRFLOW__CORE__LOAD_EXAMPLES: "False"
+      AIRFLOW__DATABASE__SQL_ALCHEMY_CONN: postgresql+psycopg2://airflow:${AIRFLOW_DB_PASSWORD:-local_airflow_metadata}@airflow_metadata/airflow
+      AIRFLOW__CORE__PARALLELISM: "4"
+      AIRFLOW__SCHEDULER__PARSING_PROCESSES: "1"
+      AIRFLOW__WEBSERVER__WORKERS: "1"
+      AIRFLOW__WEBSERVER__SECRET_KEY: ${AIRFLOW_WEB_SECRET:-valetiq-local-airflow-only}
+      OUTBOX_PG_DSN: ${OUTBOX_PG_DSN:-postgresql://${POSTGRES_USER:-valetiq_user}:${POSTGRES_PASSWORD:-valetiq_local_postgres}@postgres:5432/${POSTGRES_DB:-valetiq}}
+      KAFKA_EVENT_TOPIC: ${KAFKA_EVENT_TOPIC:-valetiq.operations.events}
     ports:
-      - "127.0.0.1:8080:8080"
+      - "127.0.0.1:${AIRFLOW_PORT:-8080}:8080"
     volumes:
-      - ./data_engineering/airflow/dags:/opt/airflow/dags
-      - ./data:/opt/airflow/data
-      - ./data_engineering:/opt/airflow/data_engineering
+      - stream_data:/stream:ro
+      - airflow_home:/opt/airflow
+    depends_on:
+      airflow_metadata:
+        condition: service_healthy
+      migrate:
+        condition: service_completed_successfully
+    healthcheck:
+      test: ["CMD", "airflow", "jobs", "check", "--job-type", "SchedulerJob", "--local"]
+      interval: 15s
+      timeout: 12s
+      retries: 12
 
 networks:
   ingress:
@@ -245,3 +281,5 @@ volumes:
   kafka_data:
   stream_data:
   stream_status:
+  airflow_metadata:
+  airflow_home:

@@ -1,48 +1,28 @@
-"""
-Apache Airflow DAG: ValetIQ Medallion Lakehouse, Warehouse & ML Orchestration.
-"""
+"""Schedule finite warehouse publications against the continuous streaming store."""
+from datetime import timedelta
 
-from __future__ import annotations
-
-from datetime import datetime, timedelta
+import pendulum
 from airflow import DAG
+from airflow.models.param import Param
 from airflow.operators.bash import BashOperator
-
-default_args = {
-    "owner": "valetiq-data-eng",
-    "depends_on_past": False,
-    "email_on_failure": False,
-    "retries": 2,
-    "retry_delay": timedelta(minutes=3),
-}
 
 with DAG(
     dag_id="valetiq_medallion_pipeline",
-    description="Orchestrates Bronze -> Silver -> Gold Star Schema Warehouse -> DQ Gate -> ML Training",
-    default_args=default_args,
-    start_date=datetime(2026, 1, 1),
-    schedule_interval="0 2 * * *",
+    description="Reconcile canonical Silver and publish validated PostgreSQL analytics",
+    start_date=pendulum.datetime(2026, 1, 1, tz="UTC"),
+    schedule="*/15 * * * *",
     catchup=False,
-    tags=["valetiq", "lakehouse", "spark"],
+    max_active_runs=1,
+    params={"backfill": Param(False, type="boolean")},
+    default_args={"owner": "valetiq-data-eng", "retries": 2, "retry_delay": timedelta(minutes=2)},
+    tags=["valetiq", "warehouse"],
 ) as dag:
-    bronze_task = BashOperator(
-        task_id="bronze_ingest",
-        bash_command="python /opt/airflow/data_engineering/pipelines/bronze_ingest.py",
+    BashOperator(
+        task_id="validate_and_publish",
+        bash_command=(
+            "python -m data_engineering.warehouse.publish"
+            "{% if params.backfill %} --backfill{% endif %}"
+        ),
+        execution_timeout=timedelta(minutes=12),
+        do_xcom_push=False,
     )
-
-    silver_task = BashOperator(
-        task_id="silver_transform_dedup",
-        bash_command="python /opt/airflow/data_engineering/pipelines/silver_transform.py",
-    )
-
-    gold_task = BashOperator(
-        task_id="gold_star_schema_warehouse",
-        bash_command="python /opt/airflow/data_engineering/pipelines/gold_warehouse.py",
-    )
-
-    dq_task = BashOperator(
-        task_id="data_quality_gate",
-        bash_command="python /opt/airflow/data_engineering/pipelines/data_quality.py",
-    )
-
-    bronze_task >> silver_task >> gold_task >> dq_task

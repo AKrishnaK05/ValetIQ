@@ -1,0 +1,30 @@
+# Small, deterministic synthetic research dataset for the isolated analytics demo.
+seed: 42
+simulation:
+  start_date: "2025-05-01"
+  duration_days: 7
+entities:
+  businesses: 4
+  facilities: 8
+  min_spaces_per_facility: 12
+  max_spaces_per_facility: 20
+  valets_per_business_min: 3
+  valets_per_business_max: 5
+  customers: 120
+  vehicles: 150
+operations:
+  demand_scale: 0.15
+  cancellation_rate: 0.032
+  reminder_opt_in_business_rate: 0.78
+  review_response_rate: 0.40
+  base_paid_business_rate: 0.35
+anomalies:
+  duplicate_event_rate: 0.004
+  late_event_rate: 0.003
+  missing_optional_feedback_rate: 0.12
+  missing_fuel_level_rate: 0.02
+output:
+  directory: "data/warehouse/research-demo"
+  statistics_in_output: true
+  formats:
+    - "parquet"

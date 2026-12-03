@@ -10,10 +10,14 @@ from __future__ import annotations
 
 from dataclasses import dataclass
 import numpy as np
-from scipy.optimize import Bounds, LinearConstraint, milp
 
 
 SIZE_ORDER = {"COMPACT": 0, "STANDARD": 1, "LARGE": 2}
+
+
+def milp(**options):
+    from scipy.optimize import milp as solve
+    return solve(**options)
 
 
 @dataclass
@@ -55,6 +59,8 @@ def _pair_cost(req: VehicleRequest, fac: FacilityPool, tier: str) -> float:
 def allocate_greedy_baseline(
     requests: list[VehicleRequest],
     facilities: list[FacilityPool],
+    *,
+    strict: bool = False,
 ) -> dict:
     # Copy mutable capacities
     free = {f.facility_id: dict(f.free_by_size) for f in facilities}
@@ -68,6 +74,8 @@ def allocate_greedy_baseline(
     for req in requests:
         best = None
         for fac in sorted(facilities, key=lambda x: x.distance_meters):
+            if strict and occ[fac.facility_id] >= fac.capacity:
+                continue
             for tier in _compatible_tiers(req.vehicle_size):
                 if free[fac.facility_id].get(tier, 0) > 0:
                     cost = _pair_cost(
@@ -110,13 +118,15 @@ def allocate_greedy_baseline(
 def allocate_mip_optimized(
     requests: list[VehicleRequest],
     facilities: list[FacilityPool],
+    *,
+    strict: bool = False,
 ) -> dict:
     """
     Exact Mixed-Integer Linear Program assigning all incoming vehicles jointly
     across (facility, size_tier) capacity pools.
     """
     if not requests or not facilities:
-        return {"method": "MIP_OPTIMIZED", "assigned_count": 0, "total_cost": 0.0, "avg_distance_m": 0.0, "assignments": []}
+        return allocate_greedy_baseline(requests, facilities, strict=strict)
 
     # Decision variables x_{i, f, t} in {0, 1} for compatible triples
     vars_meta: list[tuple[int, int, str, float]] = []  # (req_idx, fac_idx, tier, cost)
@@ -128,12 +138,12 @@ def allocate_mip_optimized(
                     vars_meta.append((i, f_idx, tier, c))
 
     if not vars_meta:
-        return allocate_greedy_baseline(requests, facilities)
+        return allocate_greedy_baseline(requests, facilities, strict=strict)
 
     n_vars = len(vars_meta)
     c_vec = np.array([v[3] for v in vars_meta], dtype=float)
     # Maximize assigned vehicles first, then minimize cost (big-M reward per assigned car)
-    big_m = float(np.max(c_vec) * 2.0 + 10000.0)
+    big_m = float(np.max(c_vec) * (len(requests)+1) + 1 if strict else np.max(c_vec)*2+10000)
     obj = c_vec - big_m
 
     rows_A = []
@@ -153,6 +163,12 @@ def allocate_mip_optimized(
 
     # Constraint 2: Do not exceed free spaces per (facility, tier)
     for f_idx, fac in enumerate(facilities):
+        if strict:
+            row = np.array([float(meta[1] == f_idx) for meta in vars_meta])
+            if row.any():
+                rows_A.append(row)
+                lb.append(0.0)
+                ub.append(float(max(0,fac.capacity-fac.current_occupied)))
         for tier, cap in fac.free_by_size.items():
             if cap <= 0:
                 continue
@@ -166,14 +182,19 @@ def allocate_mip_optimized(
                 ub.append(float(cap))
 
     A = np.vstack(rows_A)
-    res = milp(
-        c=obj,
-        integrality=np.ones(n_vars, dtype=int),
-        bounds=Bounds(0, 1),
-        constraints=LinearConstraint(A, lb, ub),
-    )
+    try:
+        from scipy.optimize import Bounds, LinearConstraint
+
+        res = milp(c=obj, integrality=np.ones(n_vars, dtype=int), bounds=Bounds(0, 1),
+                   constraints=LinearConstraint(A, lb, ub),
+                   options={"time_limit": 0.15} if strict else None)
+    except (ValueError, RuntimeError, ImportError):
+        if not strict:
+            raise
+        return {**allocate_greedy_baseline(requests,facilities,strict=True),"fallback_reason":"solver_unavailable"}
     if not res.success:
-        return allocate_greedy_baseline(requests, facilities)
+        fallback = allocate_greedy_baseline(requests, facilities, strict=strict)
+        return {**fallback,"fallback_reason":"solver_timeout_or_infeasible"} if strict else fallback
 
     chosen_by_req: dict[int, dict] = {}
     total_cost = 0.0

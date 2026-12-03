@@ -10,6 +10,7 @@ from sqlalchemy import case, func, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from app.core.config import get_settings
+from app.api.v1.warehouse import warehouse_status
 from app.core.dependencies import require_roles
 from app.core.redis_client import RedisError, get_redis
 from app.database.session import get_db
@@ -61,7 +62,7 @@ async def platform_health(db: AsyncSession = Depends(get_db)):
         "version": 1, "observed_at": now, "database": "healthy", "redis": redis_status,
         "kafka": ("healthy" if available is True else "unavailable" if available is False else
                   "unknown" if enabled else "not_configured"),
-        "relay": relay, "spark": snapshot("spark", enabled, now),
+        "relay": relay, "spark": snapshot("spark", enabled, now), "warehouse": await warehouse_status(db),
         "outbox": {"pending": backlog, "terminal": terminal, "retry_count": retries,
                    "last_confirmed_publication_at": last, "legacy_unconfirmed": legacy,
                    "oldest_pending_age_seconds": max(0, (now - oldest).total_seconds()) if oldest else None},

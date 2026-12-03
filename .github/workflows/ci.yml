@@ -11,6 +11,10 @@ on:
         description: Run the disposable PostgreSQL, Kafka and Spark recovery suite
         type: boolean
         default: false
+      analytics:
+        description: Run the disposable warehouse and Airflow verification suite
+        type: boolean
+        default: false
 
 jobs:
   backend-tests:
@@ -73,8 +77,8 @@ jobs:
       - uses: actions/checkout@v4
       - name: Validate Compose stack
         run: docker compose --env-file .env.example --profile full config --quiet
-      - name: Validate optional streaming services
-        run: docker compose --env-file .env.example --profile app --profile streaming config --quiet
+      - name: Validate optional streaming and analytics services
+        run: docker compose --env-file .env.example --profile app --profile streaming --profile airflow config --quiet
 
   operational-stack:
     runs-on: ubuntu-latest
@@ -100,3 +104,15 @@ jobs:
           python-version: "3.11"
       - run: python -m pip install "httpx>=0.27" "websockets>=15"
       - run: python -B infrastructure/testing/verify_streaming_stack.py
+
+  analytical-stack:
+    if: github.event_name == 'workflow_dispatch' && inputs.analytics
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - run: python -m pip install "httpx==0.28.1" "websockets==15.0.1"
+      - run: python -B infrastructure/testing/verify_analytical_stack.py --airflow

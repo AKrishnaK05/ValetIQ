@@ -19,7 +19,8 @@ async def test_ml_prediction_and_optimization_endpoints(test_env):
         headers=headers,
     )
     assert dem.status_code == 200, dem.text
-    assert dem.json()["expected_60m"] >= 0
+    assert dem.json()["expected_60m"] is None
+    assert dem.json()["reason"] == "insufficient_published_history"
     assert "predicted_at" in dem.json()
 
     # 2. Retrieval ETA prediction endpoint
@@ -29,7 +30,9 @@ async def test_ml_prediction_and_optimization_endpoints(test_env):
         headers=headers,
     )
     assert ret.status_code == 200, ret.text
-    assert ret.json()["p90_upper_minutes"] >= ret.json()["estimated_minutes"]
+    assert ret.json()["estimated_minutes"] == 7.75
+    assert ret.json()["p90_upper_minutes"] is None
+    assert ret.json()["model_source"] == "hypothetical_travel_rule"
 
     # 3. Departure likelihood prediction endpoint
     dep = await client.post(
@@ -38,7 +41,11 @@ async def test_ml_prediction_and_optimization_endpoints(test_env):
         headers=headers,
     )
     assert dep.status_code == 200, dep.text
-    assert 0.0 <= dep.json()["prob_30m"] <= 1.0
+    assert dep.json()["prob_30m"] is None
+    assert dep.json()["reason"] == "no_approved_parked_model"
+    status = await client.get("/api/v1/ml/status",headers=headers)
+    assert status.json()["trained_model_status"] == "research_only"
+    assert "process_observations" not in status.json()
 
     # 4. MIP vs Greedy Parking Allocation Optimization
     p_opt = await client.post(
@@ -78,3 +85,9 @@ async def test_ml_prediction_and_optimization_endpoints(test_env):
     )
     assert v_opt.status_code == 200, v_opt.text
     assert len(v_opt.json()["optimized"]["assignments"]) == 3
+
+    scoped = await client.get("/api/v1/optimize/shadow",headers=headers)
+    assert scoped.status_code == 200, scoped.text
+    assert scoped.json()["advisory_only"]
+    forbidden = await client.get("/api/v1/optimize/shadow?business_id=another-business",headers=headers)
+    assert forbidden.status_code == 403
