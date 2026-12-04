@@ -357,6 +357,7 @@ export function CommandAppContent() {
 
         {activeRoute === 'analytics' && (
           <AnalyticsPage
+            key={selectedBizId}
             token={auth.access_token}
             businessId={selectedBizId}
             role={auth.role}
@@ -370,6 +371,7 @@ export function CommandAppContent() {
 
         {activeRoute === 'feedback' && (
           <FeedbackPage
+            key={selectedBizId}
             token={auth.access_token}
             businessId={selectedBizId}
             historical={data.historical}
