@@ -20,10 +20,16 @@ export interface QrInfo {
 }
 
 export interface DemandForecast {
-  expected_30m: number;
-  expected_60m: number;
-  expected_120m: number;
+  status?: 'available' | 'unavailable';
+  expected_30m: number | null;
+  expected_60m: number | null;
+  expected_120m: number | null;
   model_source: string;
+  model_version?: string | null;
+  feature_schema_version?: string | null;
+  feature_as_of?: string | null;
+  predicted_at?: string | null;
+  reason?: string | null;
 }
 
 export interface PanelState<T> {

@@ -6,6 +6,12 @@ import { LoginView } from '../auth/LoginView';
 import { OverviewPage } from '../overview/OverviewPage';
 import { LiveOpsPage } from '../live-ops/LiveOpsPage';
 import { QrSettingsPage, VenueSettingsPage } from '../settings/SettingsPages';
+import {
+  AnalyticsPage,
+  DataPlatformPage,
+  FeedbackPage,
+  IntelligencePage,
+} from '../intelligence/IntelligencePages';
 import { PrivateInspectionMedia } from '../sessions/PrivateInspectionMedia';
 import { useCommandData } from '../../hooks/useCommandData';
 import { api } from '../../api';
@@ -275,5 +281,189 @@ describe('ValetIQ Command Features', () => {
     fireEvent.click(screen.getByRole('button', { name: /Save PIN/i }));
 
     await waitFor(() => expect(onUpdateAdminPin).toHaveBeenCalledWith('5678', 'Quarterly rotation', '1234'));
+  });
+
+  it('IntelligencePage displays corrected Phase 6 research benchmarks and unavailable demand state', async () => {
+    vi.spyOn(api, 'getMlStatus').mockResolvedValue({
+      feature_schema_version: 'pit-1',
+      research_only_models: true,
+      optimization_mode: 'advisory',
+    });
+    vi.spyOn(api, 'getOptimizeShadow').mockResolvedValue({
+      source: 'operational_snapshot',
+      business_id: 'b-1',
+      observed_at: '2026-12-03T12:00:00Z',
+      advisory_only: true,
+      parking: [{ session_id: 's-1', candidate_space_id: null }],
+      dispatch: [],
+    });
+
+    render(
+      <ThemeProvider>
+        <IntelligencePage
+          token="admin-jwt"
+          businessId="b-1"
+          sessions={[SAMPLE_SESSION]}
+          forecast={{
+            data: {
+              status: 'unavailable',
+              expected_30m: null,
+              expected_60m: null,
+              expected_120m: null,
+              model_source: 'unavailable',
+              reason: 'Publication older than 45 minutes',
+            },
+            loading: false,
+            error: null,
+          }}
+          onRetry={vi.fn()}
+        />
+      </ThemeProvider>
+    );
+
+    expect(screen.getByText(/Trained models remain research-only/i)).toBeTruthy();
+    expect(screen.getByText(/Optimization remains advisory/i)).toBeTruthy();
+    expect(screen.getByText(/Demand Forecast Unavailable/i)).toBeTruthy();
+    expect(screen.getAllByText(/162/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/283/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/362/).length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/987/).length).toBeGreaterThan(0);
+    await waitFor(() => expect(screen.getByText(/Parking candidates:/i)).toBeTruthy());
+  });
+
+  it('DataPlatformPage renders /platform/health dependencies, outbox, and Spark batch metrics', async () => {
+    vi.spyOn(api, 'getPlatformHealth').mockResolvedValue({
+      version: 1,
+      observed_at: '2026-12-03T12:00:30Z',
+      database: 'healthy',
+      redis: 'healthy',
+      kafka: 'healthy',
+      relay: { status: 'healthy' },
+      warehouse: { status: 'healthy' },
+      spark: {
+        status: 'healthy',
+        input_rows: 120,
+        processed_rows_per_second: 24.5,
+        batch: {
+          batch_id: 42,
+          operational_validated: 100,
+          synthetic_validated: 20,
+          quarantined: 1,
+          duplicates: 2,
+          processing_duration_seconds: 1.8,
+          latest_operational_event_timestamp: '2026-12-03T12:00:00Z',
+        },
+      },
+      outbox: {
+        pending: 3,
+        terminal: 0,
+        retry_count: 1,
+        legacy_unconfirmed: 0,
+        last_confirmed_publication_at: '2026-12-03T12:00:25Z',
+        oldest_pending_age_seconds: 5,
+      },
+    });
+
+    render(
+      <ThemeProvider>
+        <DataPlatformPage token="super-jwt" />
+      </ThemeProvider>
+    );
+
+    await waitFor(() => expect(screen.getByText(/Spark Sink Batch #42/i)).toBeTruthy());
+    expect(screen.getByText(/Database: healthy/i)).toBeTruthy();
+    expect(screen.getByText(/Operational Freshness/i)).toBeTruthy();
+    expect(screen.getByText('30s')).toBeTruthy();
+  });
+
+  it('AnalyticsPage renders Gold warehouse metrics and FeedbackPage renders paginated reviews', async () => {
+    vi.spyOn(api, 'getWarehouseAnalytics').mockResolvedValue({
+      source: 'operational',
+      business_id: 'b-1',
+      facility_id: null,
+      start_at: '2026-11-04T00:00:00Z',
+      end_at: '2026-12-04T00:00:00Z',
+      published_at: '2026-12-03T12:00:00Z',
+      quality_status: 'healthy',
+      arrivals_hourly: [],
+      retrieval: {
+        demand: 18,
+        eligible: 16,
+        outstanding: 1,
+        mean_seconds: 195,
+        median_seconds: 180,
+        p90_seconds: 270,
+        p95_seconds: 290,
+        delayed: 0,
+        sla_compliance: 1,
+      },
+      retrieval_daily: [],
+      workforce: [{ task_type: 'COLLECTION', assigned: 18, completed: 18, mean_task_seconds: 140 }],
+      staffing: null,
+      reviews: {
+        review_count: 5,
+        overall: 4.8,
+        waiting_time: 4.6,
+        staff_behavior: 5,
+        vehicle_handling: 4.9,
+        communication: 4.7,
+      },
+      reviews_daily: [],
+      parking: [{ facility_id: 'f-1', assignments: 18, observed_occupied_space_seconds: 3600 }],
+    });
+    vi.spyOn(api, 'getAnalyticsReviews').mockResolvedValue({
+      items: [
+        {
+          review_id: 'rev-1',
+          session_id: 's-11111111',
+          business_id: 'b-1',
+          facility_id: 'f-1',
+          reviewed_at: '2026-12-03T11:55:00Z',
+          overall_rating: 5,
+          waiting_time_rating: 5,
+          staff_behavior_rating: 5,
+          vehicle_handling_rating: 5,
+          communication_rating: 5,
+          retrieval_seconds: 170,
+        },
+      ],
+      next_offset: null,
+      limit: 20,
+      offset: 0,
+      start_at: '2026-11-04T00:00:00Z',
+      end_at: '2026-12-04T00:00:00Z',
+      source: 'operational',
+      published_at: '2026-12-03T12:00:00Z',
+      quality_status: 'healthy',
+    });
+
+    render(
+      <ThemeProvider>
+        <AnalyticsPage
+          token="admin-jwt"
+          businessId="b-1"
+          role="BUSINESS_ADMIN"
+          historical={{ data: null, loading: false, error: null }}
+          onRetry={vi.fn()}
+        />
+      </ThemeProvider>
+    );
+
+    await waitFor(() => expect(screen.getByText(/Workforce Throughput/i)).toBeTruthy());
+    expect(screen.getByText('100%')).toBeTruthy();
+
+    cleanup();
+    render(
+      <ThemeProvider>
+        <FeedbackPage
+          token="admin-jwt"
+          businessId="b-1"
+          historical={{ data: null, loading: false, error: null }}
+        />
+      </ThemeProvider>
+    );
+
+    await waitFor(() => expect(screen.getByText(/Published Review Ratings \(1\)/i)).toBeTruthy());
+    expect(screen.getByText('s-111111')).toBeTruthy();
   });
 });

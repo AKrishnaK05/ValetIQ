@@ -346,16 +346,35 @@ export function CommandAppContent() {
         )}
 
         {activeRoute === 'intelligence' && (
-          <IntelligencePage forecast={data.forecast} onRetry={() => void data.refreshAll()} />
+          <IntelligencePage
+            token={auth.access_token}
+            businessId={selectedBizId}
+            sessions={data.sessions.data}
+            forecast={data.forecast}
+            onRetry={() => void data.refreshAll()}
+          />
         )}
 
         {activeRoute === 'analytics' && (
-          <AnalyticsPage historical={data.historical} onRetry={() => void data.refreshAll()} />
+          <AnalyticsPage
+            token={auth.access_token}
+            businessId={selectedBizId}
+            role={auth.role}
+            facilities={data.facilities.data}
+            historical={data.historical}
+            onRetry={() => void data.refreshAll()}
+          />
         )}
 
-        {activeRoute === 'data-platform' && <DataPlatformPage />}
+        {activeRoute === 'data-platform' && <DataPlatformPage token={auth.access_token} />}
 
-        {activeRoute === 'feedback' && <FeedbackPage historical={data.historical} />}
+        {activeRoute === 'feedback' && (
+          <FeedbackPage
+            token={auth.access_token}
+            businessId={selectedBizId}
+            historical={data.historical}
+          />
+        )}
 
         {activeRoute === 'qr-settings' && (
           <QrSettingsPage

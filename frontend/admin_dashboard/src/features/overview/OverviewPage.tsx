@@ -181,7 +181,11 @@ export const OverviewPage: React.FC<OverviewPageProps> = ({
           error={forecast.error}
           onRetry={onRetry}
           horizons={
-            forecast.data
+            forecast.data &&
+            forecast.data.status !== 'unavailable' &&
+            forecast.data.expected_30m != null &&
+            forecast.data.expected_60m != null &&
+            forecast.data.expected_120m != null
               ? [
                   { horizonLabel: '+30 min', value: forecast.data.expected_30m },
                   { horizonLabel: '+60 min', value: forecast.data.expected_60m },

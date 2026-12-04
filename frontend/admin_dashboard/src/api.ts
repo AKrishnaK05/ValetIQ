@@ -343,13 +343,87 @@ export const api = {
 
   predictDemand: (
     token: string,
-    payload: { business_id: string; business_type: string; hour: number; day_of_week: number; is_weekend: boolean }
+    payload: { business_id: string; business_type?: string; hour?: number; day_of_week?: number; is_weekend?: boolean }
   ) =>
-    request<{ expected_30m: number; expected_60m: number; expected_120m: number; model_source: string }>(
-      '/ml/predict/demand',
-      token,
-      { method: 'POST', body: JSON.stringify(payload) }
+    request<{
+      status?: 'available' | 'unavailable';
+      expected_30m: number | null;
+      expected_60m: number | null;
+      expected_120m: number | null;
+      model_source: string;
+      model_version?: string | null;
+      feature_schema_version?: string | null;
+      feature_as_of?: string | null;
+      predicted_at?: string | null;
+      reason?: string | null;
+    }>('/ml/predict/demand', token, { method: 'POST', body: JSON.stringify(payload) }),
+
+  getMlStatus: (token: string) =>
+    request<import('./types').MlStatusResponse>('/ml/status', token),
+
+  predictRetrievalTime: (
+    token: string,
+    payload: { session_id?: string; walking_time_sec?: number; driving_time_sec?: number }
+  ) =>
+    request<import('./types').RetrievalEtaResponse>('/ml/predict/retrieval-time', token, {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
+
+  getOptimizeShadow: (token: string, businessId?: string | null) =>
+    request<import('./types').OptimizeShadowResponse>(
+      `/optimize/shadow${businessId ? `?business_id=${encodeURIComponent(businessId)}` : ''}`,
+      token
     ),
+
+  getPlatformHealth: (token: string) =>
+    request<import('./types').PlatformHealthResponse>('/platform/health', token),
+
+  getWarehouseAnalytics: (
+    token: string,
+    params: {
+      start_date?: string;
+      end_date?: string;
+      business_id?: string | null;
+      facility_id?: string | null;
+      source?: 'operational' | 'synthetic';
+    }
+  ) => {
+    const qs = new URLSearchParams();
+    if (params.start_date) qs.set('start_date', params.start_date);
+    if (params.end_date) qs.set('end_date', params.end_date);
+    if (params.business_id) qs.set('business_id', params.business_id);
+    if (params.facility_id) qs.set('facility_id', params.facility_id);
+    if (params.source) qs.set('source', params.source);
+    const query = qs.toString();
+    return request<import('./types').WarehouseAnalyticsResponse>(
+      `/analytics/warehouse${query ? `?${query}` : ''}`,
+      token
+    );
+  },
+
+  getAnalyticsReviews: (
+    token: string,
+    params: {
+      start_date?: string;
+      end_date?: string;
+      business_id?: string | null;
+      limit?: number;
+      offset?: number;
+    }
+  ) => {
+    const qs = new URLSearchParams();
+    if (params.start_date) qs.set('start_date', params.start_date);
+    if (params.end_date) qs.set('end_date', params.end_date);
+    if (params.business_id) qs.set('business_id', params.business_id);
+    if (params.limit != null) qs.set('limit', String(params.limit));
+    if (params.offset != null) qs.set('offset', String(params.offset));
+    const query = qs.toString();
+    return request<import('./types').AnalyticsReviewsResponse>(
+      `/analytics/reviews${query ? `?${query}` : ''}`,
+      token
+    );
+  },
 
   retryAssignment: (token: string, sessionId: string) =>
     request(`/sessions/${sessionId}/retry-assignment`, token, { method: 'POST' }),
