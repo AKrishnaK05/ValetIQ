@@ -1,6 +1,6 @@
 # ValetIQ manual operation guide
 
-Use Windows PowerShell in the accepted release worktree. The first startup creates a private demonstration project. Daily startup reuses that project's configuration and volumes. The owner performs the custody demonstration using three clients. [Gate 2 verification](../reports/FINAL_INTEGRATION_GATE_02_REPORT.md)
+Use Windows PowerShell in the permanent ValetIQ checkout. The first startup creates a private demonstration project. Daily startup reuses that project's configuration and volumes. The owner performs the custody demonstration using three clients. [Gate 2 verification](../reports/FINAL_INTEGRATION_GATE_02_REPORT.md)
 
 ## 1. Prepare the workstation
 
@@ -16,7 +16,7 @@ The full-stack minimum was never benchmarked. For the complete walkthrough, plan
 Start **Docker Desktop** from the Start menu and wait for the engine. In Docker Desktop settings confirm **Use the WSL 2 based engine**. If WSL is missing, run `wsl --install --no-distribution` in Administrator PowerShell and reboot if Windows asks. A separate Ubuntu distribution is optional.
 
 ```powershell
-Set-Location -LiteralPath 'C:\Users\adwai\OneDrive\Documents\LPU\ValetIQ-release'
+Set-Location -LiteralPath 'C:\Users\adwai\OneDrive\Documents\LPU\ValetIQ'
 git status --short --branch
 wsl --status
 wsl --list --verbose

@@ -1,6 +1,6 @@
 # ValetIQ controlled demonstration
 
-For a cold start and beginner walkthrough, use the [manual operation guide](MANUAL_OPERATION_GUIDE.md). Use a clean, reviewed integration checkout and the private disposable deployment in the [release candidate runbook](RELEASE_CANDIDATE_RUNBOOK.md). Use the [Gate 2 report](../reports/FINAL_INTEGRATION_GATE_02_REPORT.md) for the tested checkpoint, live acceptance scope and outstanding checks.
+For a cold start and beginner walkthrough, use the [manual operation guide](MANUAL_OPERATION_GUIDE.md). Run the demonstration from the permanent ValetIQ checkout with the private disposable deployment in the [release candidate runbook](RELEASE_CANDIDATE_RUNBOOK.md). Use the [Gate 2 report](../reports/FINAL_INTEGRATION_GATE_02_REPORT.md) for the tested checkpoint, live acceptance scope and outstanding checks.
 
 Phase 7.1 restored visibility into Docker and identified existing ValetIQ and lakehouse workloads. Allocate a separate project and unused loopback ports for the rehearsal. Both source checkpoints are approved and merged on the isolated RC1 branch. [Recovery diagnostics](../reports/PHASE_07_1_RELEASE_RECOVERY_REPORT.md)
 

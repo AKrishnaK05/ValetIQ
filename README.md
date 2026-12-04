@@ -16,7 +16,7 @@ Command and Guest use React, TypeScript and Vite. Crew uses Flutter for Android.
 
 ## Local quick start
 
-Use Docker Compose with health-wait support. Start from a reviewed integration checkout and use a fresh project name and unused loopback gateway port. The sample environment is for local demonstration.
+Use Docker Compose with health-wait support. Start from the permanent checkout at `C:\Users\adwai\OneDrive\Documents\LPU\ValetIQ`. Use a fresh project name and unused loopback gateway port for the first demonstration. The sample environment is for local demonstration.
 
 ~~~powershell
 docker compose -p valetiq-demo-local --env-file .env.example --profile app build backend admin_dashboard

@@ -3,7 +3,7 @@
 Open PowerShell after Docker Desktop reports a running Linux engine. The first-time setup and seeded account procedure are in the [manual guide](MANUAL_OPERATION_GUIDE.md).
 
 ```powershell
-Set-Location -LiteralPath 'C:\Users\adwai\OneDrive\Documents\LPU\ValetIQ-release'
+Set-Location -LiteralPath 'C:\Users\adwai\OneDrive\Documents\LPU\ValetIQ'
 $stack = @('--env-file','.env.manual','--profile','app','--profile','streaming','--profile','airflow')
 docker version
 docker compose @stack config --quiet

@@ -4,7 +4,7 @@
 
 RC1 integrates approved engineering commit `d68f354fe82a61c9242a7457db4889e377d573ed` and approved frontend commit `55d08fca94e1e0a8f835bd0e0edf2824bb31cfe1`. The frontend checkpoint tracks the Crew media acquisition source. Use the tested source checkpoint identified in the [Gate 2 report](../reports/FINAL_INTEGRATION_GATE_02_REPORT.md).
 
-Record the full approved engineering and frontend commit IDs, verify ancestry, inspect the merge base and overlapping paths, and review the integration patch in a third checkout. The engineering and frontend worktrees remain independent. Use a clean checkout of the reviewed integration commit for acceptance.
+Run release commands from the permanent checkout at `C:\Users\adwai\OneDrive\Documents\LPU\ValetIQ` on `release/valetiq-v1.0-rc1`. The engineering and frontend branches remain available in the same repository. The accepted closure checkpoint is `32a73495cc08bd18bda99d135ccf96febb07b248`. The Gate 2 report records the historical verification worktree.
 
 ## Workstation and build inputs
 
