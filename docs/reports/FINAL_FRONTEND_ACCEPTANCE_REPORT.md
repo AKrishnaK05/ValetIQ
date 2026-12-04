@@ -32,3 +32,9 @@
 
 - **Mocked vs. Live Backend Scope:** Clean-checkout Playwright (`command.spec.ts`, `guest.spec.ts`) and Vitest suites executed against mocked API responses. Live end-to-end verification against the Phase 6/7 backend (`d68f354`) requires Docker stack recovery and Release Candidate (RC) execution.
 - **Physical Hardware:** Crew runtime verification was completed on Android emulator (`Medium_Phone_API_36.1`, API 36); physical-device camera/GPS/cellular testing remains outside emulator scope.
+
+## Integrated RC1 verification
+
+The check counts above describe the previously approved frontend in isolation. Gate 2 reran Command and Guest builds and both npm audits. Command passed 15 Vitest, four mocked browser and three actual-backend browser cases. Guest passed 11 Vitest and three mocked browser cases, then completed a real Guest session and five-dimensional feedback against the integrated stack. Crew passed 17 Flutter tests after the picker filename repair, built a debug APK and completed the actual Android custody controls.
+
+RC1 corrected the archive policy labels and made the live browser harness target an isolated gateway. The production web bundles and emulator action history are recorded in the [Gate 2 report](FINAL_INTEGRATION_GATE_02_REPORT.md). Both web audits returned zero known advisories. Physical device coverage and container OS advisory coverage remain separate.

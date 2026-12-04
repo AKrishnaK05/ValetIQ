@@ -28,4 +28,14 @@ The simulation compared policies on paired pre-generated workloads across record
 
 ## Reliability evidence and limitations
 
-Disposable historical runs exercised PostgreSQL migration and restore, secure custody, Kafka backlog recovery, Spark checkpoint recovery, and preservation of the preceding Gold publication during quality and transaction failures. Phase 7 fast regression on the committed Phase 4 source passed 24 tests. Integrated release checks, historical-data workload timings, physical Android validation and Power BI Desktop rendering remain open. Workstation experiments provide no commercial service validation. Future evaluation should focus on concurrent shared-facility fairness, live calibration, integrated recovery and realistic physical-device operation. [Phase 7 release evidence](PHASE_07_RELEASE_HARDENING_REPORT.md)
+Disposable historical runs exercised PostgreSQL migration and restore, secure custody, Kafka backlog recovery, Spark checkpoint recovery, and preservation of the preceding Gold publication during quality and transaction failures. Phase 7 fast regression on the committed Phase 4 source passed 24 tests. The [Gate 2 report](FINAL_INTEGRATION_GATE_02_REPORT.md) records current release verification and its limitations. Historical-data workload timings, physical Android validation and Power BI Desktop rendering remain outside the verified scope. Workstation experiments provide no commercial service validation. Future evaluation should focus on concurrent shared-facility fairness, live calibration, integrated recovery and realistic physical-device operation. [Phase 7 release evidence](PHASE_07_RELEASE_HARDENING_REPORT.md)
+
+## Integrated academic release validation
+
+Gate 2 used production web bundles, an API 36 emulator and a disposable PostgreSQL, Redis, Kafka, Spark and Airflow deployment. Command, Guest and Crew completed a synthetic custody session. Its 12 outbox identities reconciled through Kafka, Bronze, Silver and operational Gold, and its observed retrieval and all five feedback dimensions agreed across the warehouse API, SQL and Power BI CSV export. The transport offered at-least-once delivery, with durable logical deduplication downstream.
+
+The new release results include 29 fast Python checks, 14 PostgreSQL and Redis integration checks, 15 Command and 11 Guest Vitest checks, seven Command and three Guest Playwright cases, and 17 Flutter tests. Streaming and analytical recovery suites passed after initial startup or readiness timeouts. The controlled environment verified neither physical Android sensors nor commercial-scale operation. Desktop validation of the ValetIQ Power BI artifact remains pending. [Detailed Gate 2 evidence](FINAL_INTEGRATION_GATE_02_REPORT.md)
+
+## Team contributions
+
+The repository records the project lead, engineering, frontend, data, testing and research responsibilities in its existing contribution table. [Team contributions](../../README.md#team-contributions)

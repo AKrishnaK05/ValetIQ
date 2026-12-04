@@ -32,7 +32,7 @@ Run the fast Python suite with test settings and disposable media, using `python
 
 Live custody records, published historical aggregates, operational estimates, synthetic datasets and simulated outcomes have separate provenance. The corrected study measured retrieval MAE of 162.31 seconds for the facility mean and 283.05 seconds for LightGBM. Learned models remain research-only. In the event-surge simulation the optimized policy increased mean collection wait from 362.22 to 986.95 seconds. Optimization remains advisory. [Intelligence study](docs/reports/PHASE_06_INTELLIGENCE_REPORT.md) · [Capstone report](docs/reports/final_capstone_report.md)
 
-The existing engineering and frontend checkpoints have separate verification records. Integrated acceptance is pending, including the final analytical interfaces, clean Android runtime acceptance and the Power BI Desktop report. [Phase 7 release report](docs/reports/PHASE_07_RELEASE_HARDENING_REPORT.md) · [Acceptance matrix](docs/reports/FINAL_ACCEPTANCE_MATRIX.md)
+The approved checkpoints are merged on the isolated RC1 branch. The Gate 2 report records the tested source, release disposition and separate Power BI Desktop status. [Gate 2 report](docs/reports/FINAL_INTEGRATION_GATE_02_REPORT.md)
 
 ## Team contributions
 

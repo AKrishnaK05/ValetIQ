@@ -1,6 +1,6 @@
 # Original audit closure review
 
-Phase 7.1 located the consolidated Phase 5–6 commit and recovered access to Docker diagnostics. The integrated closure statuses remain open. [Recovery evidence](PHASE_07_1_RELEASE_RECOVERY_REPORT.md)
+The approved checkpoints are merged. Gate 2 findings are recorded in the [integration report](FINAL_INTEGRATION_GATE_02_REPORT.md). The table below preserves the historical audit assessment.
 
 The evidence below comes from the phase reports unless marked as a new Phase 7 check. “Verified historically” applies to the stated scope and configuration. Integrated release verification remains open for every finding from the [original audit](../audits/REPOSITORY_AUDIT.md).
 
@@ -34,3 +34,13 @@ The evidence below comes from the phase reports unless marked as a new Phase 7 c
 | Q1 · Regression coverage | High | Database, streaming, analytical and browser suites exist. Earlier phases record local execution. | Partial. Clean integrated run and remote CI execution remain open. |
 | Q2 · Documentation | Medium | Versioned operations, event, analytics and intelligence contracts exist. | Partial. Candidate README, architecture, capstone and packaging require an exact integrated source baseline. |
 | Q3 · Dependencies | Medium | Lockfiles and runtime pins exist. Phase 3 reports a dated backend image dependency scan. Phase 7 npm audit found high Vite and moderate esbuild issues in both frontend lockfiles. | Open. Current candidate Python, Flutter and OS image advisory coverage is incomplete. New host Python consistency check failed in the shared Anaconda installation. |
+
+## Gate 2 closure updates
+
+- D1 through D6. Verified production configuration rejection checks, scoped loopback binding, clean web and Android package builds, PostgreSQL migration and backup/restore. Original UUID layout conversion remains outside this deployment.
+- S1 through S6. 14 actual PostgreSQL and Redis cases passed, including tenant and assignment scope, private media, handover safeguards, concurrency, token races and socket controls. Real UI and outage evidence are in the Gate 2 report.
+- P1 through P5. Disposable Kafka/Spark recovery and warehouse/Airflow suites passed. The final Android journey reconciled all 12 events through Gold.
+- P6. Current export matches warehouse SQL and the live analytical API. Desktop artifact acceptance remains open.
+- M1 through M4. Reconciled archived manifests and corrected the displayed surge direction and policy labels. Learned models remain research-only, and optimization remains advisory.
+- F1 through F3. Command, Guest and Crew completed a real controlled journey. Physical devices and the explicitly scoped browser checks in Gate 2 remain open.
+- Audit scope. npm and Python package results are advisory database checks. Container OS scan and hosted workflow execution remain open.

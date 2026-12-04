@@ -1,6 +1,6 @@
 # ValetIQ release acceptance matrix
 
-Integrated acceptance remains **blocked on checkpoint approval and frontend completeness**. Phase 7.1 found consolidated engineering commit `56c498326614738afb26a7eb204814ab8c4ea2a4` and a reachable Docker engine. The latest frontend checkpoint still omits the Crew media source. The rows below retain Phase 7 execution evidence and its original scope. [Phase 7.1 recovery](PHASE_07_1_RELEASE_RECOVERY_REPORT.md)
+The engineering and frontend sources are approved and integrated. See the [Gate 2 report](FINAL_INTEGRATION_GATE_02_REPORT.md) for current results and release disposition. The following table records historical Phase 7 evidence.
 
 | Capability | New verification | Historical evidence | Release status |
 | --- | --- | --- | --- |
@@ -22,3 +22,17 @@ Integrated acceptance remains **blocked on checkpoint approval and frontend comp
 | CI and release packaging | No remote workflow run verified. | Prior local suites and workflow definitions. | Candidate build, test artifacts and packaging blocked. Public publication deferred. |
 
 See the [Phase 7 report](PHASE_07_RELEASE_HARDENING_REPORT.md) for commands and exact checkpoints, and the [original audit closure](ORIGINAL_AUDIT_CLOSURE.md) for the individual findings.
+
+## Gate 2 current results
+
+| Gate | RC1 result |
+| --- | --- |
+| Clean source and production bundles | Passed. Two approved parents, reproducible local builds and committed media source. |
+| Three-client custody and feedback | Completed through actual Command, Guest and Android Crew controls. |
+| PostgreSQL, Redis and security | 14 integration passes, both live browser cases, actual outage and restoration. |
+| Kafka, Spark, Gold and Airflow | Stream recovery and analytical suites passed on retry. All 12 Android journey events reconciled. Scheduled and triggered publication succeeded. |
+| Analytics, feedback and platform | Actual screenshots, warehouse SQL/API/CSV agreement, and Kafka degradation and recovery captured. |
+| Research and estimates | Corrected archive values, operational travel rule and advisory boundary verified. |
+| Android | 17 tests, analyzer and debug APK passed. Gallery/GPS data simulated. Physical field acceptance deferred. |
+| Dependencies | Both web audits and backend package audit returned zero known findings. Container OS scan remains open. |
+| Power BI Desktop | Verified portable CSV generation. Desktop artifact acceptance pending. |
