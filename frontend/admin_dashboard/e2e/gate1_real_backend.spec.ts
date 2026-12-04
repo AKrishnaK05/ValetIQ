@@ -1,8 +1,6 @@
 import { expect, test } from '@playwright/test';
-import path from 'node:path';
 
-const BASE = 'http://127.0.0.1:15173';
-const ARTIFACT_DIR = 'C:\\Users\\adwai\\.gemini\\antigravity\\brain\\f8f43e7a-ff9f-4c73-b5cf-084d90d3dc07';
+const BASE = process.env.VALETIQ_LIVE_BASE_URL ?? 'http://127.0.0.1:15173';
 
 // Valid 1x1 PNG bytes for real private inspection photo upload
 const TINY_PNG = Buffer.from(
@@ -13,7 +11,7 @@ const TINY_PNG = Buffer.from(
 test.describe('Integration Gate 1 — Real Backend Custody, Media, Security & Multi-Tenant E2E', () => {
   test('Full real-backend custody journey, private inspection photo, WebSockets, and security failures', async ({
     browser,
-  }) => {
+  }, testInfo) => {
     const guestCtx = await browser.newContext({ viewport: { width: 390, height: 844 } });
     const adminCtx = await browser.newContext({ viewport: { width: 1440, height: 900 } });
     const guestPage = await guestCtx.newPage();
@@ -29,12 +27,12 @@ test.describe('Integration Gate 1 — Real Backend Custody, Media, Security & Mu
     await expect(adminPage.getByRole('heading', { name: /Saffron Bistro/i })).toBeVisible({ timeout: 15000 });
     // Verify real WebSocket connection & fresh sync in header
     await expect(adminPage.locator('header')).toContainText(/Live ·/i, { timeout: 15000 });
-    await adminPage.screenshot({ path: path.join(ARTIFACT_DIR, 'gate1_real_command_overview.png') });
+    await adminPage.screenshot({ path: testInfo.outputPath('gate1_real_command_overview.png') });
 
     // 2. Real Guest QR Onboarding (/valet/REST-A)
     await guestPage.goto(`${BASE}/valet/REST-A`);
     await expect(guestPage.getByText(/Saffron Bistro/i).first()).toBeVisible({ timeout: 15000 });
-    await guestPage.screenshot({ path: path.join(ARTIFACT_DIR, 'gate1_real_guest_onboarding.png') });
+    await guestPage.screenshot({ path: testInfo.outputPath('gate1_real_guest_onboarding.png') });
 
     // 3. Guest Vehicle Registration -> Real Digital Pass
     const plate = `DL99GT${Date.now().toString().slice(-4)}`;
@@ -145,13 +143,13 @@ test.describe('Integration Gate 1 — Real Backend Custody, Media, Security & Mu
     const drawerImg = adminPage.getByAltText(/Vehicle inspection photo 1/i);
     await expect(drawerImg).toBeVisible({ timeout: 15000 });
     expect(await drawerImg.getAttribute('src')).toMatch(/^blob:/);
-    await adminPage.screenshot({ path: path.join(ARTIFACT_DIR, 'gate1_real_command_media_drawer.png') });
+    await adminPage.screenshot({ path: testInfo.outputPath('gate1_real_command_media_drawer.png') });
     await adminPage.keyboard.press('Escape');
 
     // 7. Guest observes PARKED & requests retrieval
     await guestPage.getByRole('button', { name: /Refresh ticket status/i }).click();
     await expect(guestPage.getByRole('heading', { name: /Vehicle Safely Parked/i })).toBeVisible({ timeout: 15000 });
-    await guestPage.screenshot({ path: path.join(ARTIFACT_DIR, 'gate1_real_guest_parked.png') });
+    await guestPage.screenshot({ path: testInfo.outputPath('gate1_real_guest_parked.png') });
 
     await guestPage.getByRole('button', { name: /Retrieve My Vehicle/i }).click();
     await guestPage.getByRole('button', { name: /Confirm Pickup Request/i }).click();
@@ -188,7 +186,7 @@ test.describe('Integration Gate 1 — Real Backend Custody, Media, Security & Mu
     // 9. Guest refreshes, receives protected 6-digit handover code, and captures screenshot
     await guestPage.getByRole('button', { name: /Refresh ticket status/i }).click();
     await expect(guestPage.getByText(/SECURE HANDOVER CODE/i)).toBeVisible({ timeout: 15000 });
-    await guestPage.screenshot({ path: path.join(ARTIFACT_DIR, 'gate1_real_guest_ready_otp.png') });
+    await guestPage.screenshot({ path: testInfo.outputPath('gate1_real_guest_ready_otp.png'), mask: [guestPage.locator('[aria-label^="Handover code "]')] });
 
     const codeLabel = await guestPage.locator('[aria-label^="Handover code "]').getAttribute('aria-label');
     const realOtp = (codeLabel || '').replace(/[^0-9]/g, '');
@@ -236,7 +234,7 @@ test.describe('Integration Gate 1 — Real Backend Custody, Media, Security & Mu
     await guestPage.getByLabel(/Written Feedback/i).fill('Real backend Gate 1 verification smooth!');
     await guestPage.getByRole('button', { name: /Submit Feedback/i }).click();
     await expect(guestPage.getByText(/Have a safe drive/i)).toBeVisible({ timeout: 15000 });
-    await guestPage.screenshot({ path: path.join(ARTIFACT_DIR, 'gate1_real_guest_completed.png') });
+    await guestPage.screenshot({ path: testInfo.outputPath('gate1_real_guest_completed.png') });
 
     // 13. Command logout clears auth and calls /api/v1/auth/logout
     await adminPage.getByRole('button', { name: /sign out/i }).click();

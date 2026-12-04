@@ -108,3 +108,7 @@ xcuserdata/
 *.tmp
 *.swp
 *~
+
+# Generated Playwright artifacts
+/frontend/*/test-results/
+/frontend/*/playwright-report/
