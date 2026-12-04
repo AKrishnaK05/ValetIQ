@@ -61,14 +61,18 @@ test('Integration Gate 1 live stack discards obsolete venue analytics and feedba
         response.url().includes('/api/v1/analytics/' + endpoint + '?') &&
         new URL(response.url()).searchParams.get('business_id') === original);
       release();
-      expect((await obsolete).status()).toBe(200);
+      const priorResponse = await obsolete;
+      expect(priorResponse.status()).toBe(200);
+      await priorResponse.finished();
+      await page.evaluate(() => new Promise<void>(resolve =>
+        requestAnimationFrame(() => requestAnimationFrame(() => resolve()))));
       if (endpoint === 'reviews') {
         await expect(page.getByText('No Published Reviews in Window')).toBeVisible();
         await expect(page.getByText(/Published Review Ratings/)).toHaveCount(0);
       } else {
-        const retrieval = page.getByText('Retrieval Mean / P95', { exact: true }).locator('..');
-        await expect(retrieval).toContainText(/—/);
-        await expect(retrieval).not.toContainText(/\d+s/);
+        const retrieval = page.getByText('Retrieval Mean / P95', { exact: true })
+          .locator('xpath=../../..').locator('.viq-tabular');
+        await expect(retrieval).toHaveText('\u2014');
       }
     } finally {
       release();
