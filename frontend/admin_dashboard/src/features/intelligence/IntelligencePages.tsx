@@ -303,7 +303,7 @@ export const IntelligencePage: React.FC<{
         </div>
         <p style={{ margin: '0 0 12px', fontSize: 12.5, color: 'var(--viq-text-secondary)' }}>
           Verified Phase 6 evaluation: facility mean retrieval MAE (162s) outperforms the research-only LightGBM model (283s).
-          Event-surge bipartite simulation reduced collection wait from 987s (FCFS) to 362s (advisory).
+          Across 180 paired simulation runs, the evaluation recorded trade-offs across workloads. In the event-surge scenario, mean collection wait increased from 362s (FCFS baseline) to 987s (optimized policy).
         </p>
         <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(260px, 1fr))', gap: 12 }}>
           <BarComparisonChart
@@ -318,8 +318,8 @@ export const IntelligencePage: React.FC<{
             title="Event-Surge Collection Wait (Simulation)"
             unitLabel="sec"
             items={[
-              { label: 'FCFS Baseline', value: 987, tone: 'baseline' },
-              { label: 'Bipartite Advisory', value: 362, tone: 'accent' },
+              { label: 'FCFS Baseline', value: 362, tone: 'baseline' },
+              { label: 'Optimized Policy', value: 987, tone: 'accent' },
             ]}
           />
         </div>

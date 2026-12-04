@@ -326,8 +326,10 @@ describe('ValetIQ Command Features', () => {
     expect(screen.getByText(/Demand Forecast Unavailable/i)).toBeTruthy();
     expect(screen.getAllByText(/162/).length).toBeGreaterThan(0);
     expect(screen.getAllByText(/283/).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/362/).length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/987/).length).toBeGreaterThan(0);
+    expect(screen.getByText(/180 paired simulation runs/i)).toBeTruthy();
+    expect(screen.getByText('FCFS Baseline').parentElement?.textContent).toContain('362 sec');
+    expect(screen.getByText('Optimized Policy').parentElement?.textContent).toContain('987 sec');
+    expect(screen.getByText(/collection wait increased from 362s .* to 987s/i)).toBeTruthy();
     await waitFor(() => expect(screen.getByText(/Parking candidates:/i)).toBeTruthy());
   });
 
