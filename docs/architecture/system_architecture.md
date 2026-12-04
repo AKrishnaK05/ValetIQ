@@ -22,7 +22,7 @@ flowchart LR
     DB --> Gold
     Airflow["Airflow scheduler + private metadata DB"] --> Gold
     Gold --> API
-    Gold --> CSV["Power BI CSV refresh source"]
+    Gold --> CSV["Optional CSV exports"]
 ~~~
 
 The core Compose app uses PostgreSQL, Redis, a one-shot Alembic migration, FastAPI and Nginx. Successful migration and backend readiness gate gateway startup. Optional data services have distinct project-scoped storage. [Operational topology](../deployment/OPERATIONAL_STACK.md) · [Event-streaming details](EVENT_STREAMING_ARCHITECTURE.md) · [Gold publication and Airflow](ANALYTICAL_PLATFORM_ARCHITECTURE.md)

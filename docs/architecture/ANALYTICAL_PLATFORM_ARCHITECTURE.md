@@ -1,6 +1,6 @@
 # Analytical platform architecture
 
-Operational commands commit their records and outbox rows together in PostgreSQL. Kafka publishes each acknowledged event to the private operational topic. The continuous Spark 3.5.5 consumer commits Bronze, canonical Silver, and quarantine to the existing local SQLite volume. A scheduled finite publisher takes a stable Silver read and a repeatable operational projection, applies warehouse updates and quality checks in one PostgreSQL transaction, and exposes the last committed Gold version through SQL, the analytics API, and Power BI exports.
+Operational commands commit their records and outbox rows together in PostgreSQL. Kafka publishes each acknowledged event to the private operational topic. The continuous Spark 3.5.5 consumer commits Bronze, canonical Silver, and quarantine to the existing local SQLite volume. A scheduled finite publisher takes a stable Silver read and a repeatable operational projection, applies warehouse updates and quality checks in one PostgreSQL transaction, and exposes the last committed Gold version through SQL, the analytics API, and optional CSV exports.
 
 ```mermaid
 flowchart LR
@@ -13,7 +13,7 @@ flowchart LR
     PG -->|Allowlisted projections| Publish
     Publish --> Gold["PostgreSQL Gold"]
     Gold --> API["Tenant-scoped analytics API"]
-    Gold --> BI["Power BI CSV generation"]
+    Gold --> CSV["Optional CSV generation"]
 ```
 
 | Layer | Owner and storage |
@@ -22,9 +22,9 @@ flowchart LR
 | Delivery and stream state | Kafka owns delivery offsets. Spark owns its checkpoint volume. The stream writer owns the SQLite Bronze, Silver and quarantine tables. |
 | Gold and serving | The warehouse publisher owns the isolated PostgreSQL schema `dw`. It uses the existing local PostgreSQL instance to avoid another database service and cross-database publication coordination. |
 | Orchestration | Airflow owns a separate PostgreSQL metadata instance and its task logs. Its worker mounts the stream volume read-only. |
-| BI | A read-only export transaction generates CSV tables and a publication manifest. Power BI Desktop imports the files. The platform API authorizes interactive tenant queries server-side. |
+| Reporting | Command reads the tenant-scoped analytics API. An optional read-only export transaction generates CSV tables and a publication manifest. |
 
-PostgreSQL transaction visibility gives atomic publication of facts, dimensions, the Silver checkpoint and the successful run record. Ordinary SQL views calculate aggregates from committed facts. Repeatable-read export gives each BI generation one publication snapshot. Directory names are immutable and the manifest is atomically replaced after all files are closed. An interrupted export can leave an unpublished directory that is safe to ignore. Keep the pointer stable while Power BI reads its separate queries.
+PostgreSQL transaction visibility gives atomic publication of facts, dimensions, the Silver checkpoint and the successful run record. Ordinary SQL views calculate aggregates from committed facts. Repeatable-read export gives each CSV generation one publication snapshot. Directory names are immutable and the manifest is atomically replaced after all files are closed. An interrupted export can leave an unpublished directory that is safe to ignore. Resolve the manifest once for each downstream read so all files come from the same generation.
 
 SQLite protects Phase 4 deduplication and works well as a local single-writer stream store. Gold uses PostgreSQL for typed facts, SQL percentiles, indexes and concurrent reads. Parquet remains appropriate for reproducible research and offline bulk export. Plain Parquet has no Delta transaction log. The existing MinIO service is optional and has no role in this workflow. Adopting Delta Lake would require transactional tables, compatible connectors and a serving connector with a demonstrated recovery path. Revisit object storage and physical analytics database isolation if SQLite lock time, scanning load or disk growth warrant it.
 

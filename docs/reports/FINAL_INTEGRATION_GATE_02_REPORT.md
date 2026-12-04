@@ -2,7 +2,7 @@
 
 ## Disposition
 
-The integrated RC completed the controlled academic custody demonstration and its core service regressions. Recommend academic acceptance for this verified scope. Power BI Desktop, physical Android field testing, hosted CI execution and full container advisory coverage remain separately open. The evidence supports a private academic demonstration.
+The integrated RC completed the controlled academic custody demonstration and its core service regressions. The owner accepted RC1 for this verified scope. Physical Android field testing, hosted CI execution and full container advisory coverage remain separately open. The evidence supports a private academic demonstration.
 
 ## Source and consolidation
 
@@ -94,9 +94,9 @@ A narrow tracked-file signature search found no matching private-key or common t
 - The warehouse check read the last valid publication during an interrupted concurrent write. Ten local samples per endpoint gave median/max milliseconds of 15.2/18.7 for readiness, 16.7/24.6 for QR resolution, 44.8/62.2 for a scoped session read, and 34.8/71.9 for linked ETA. A live sample showed Airflow at 1.32 GiB, Spark at 417.9 MiB, Kafka at 416.1 MiB and FastAPI at 93.07 MiB. Multi-client high-concurrency load, minimum hardware sizing and production-scale throughput were outside the measured scope.
 - Separate verification remains open for physical cameras and field GPS, container OS advisories, hosted CI, and final publication.
 
-## Power BI Desktop
+## Portable reporting
 
-A Power BI Desktop app entry exists on the workstation. Current source and adjacent project folders did not contain an identifiable ValetIQ PBIX/PBIP artifact. Desktop acceptance is pending. Keep the refreshable CSV source and the documented model relationships and DAX. Open the supplied artifact in Desktop, set its dataset path to the verified export directory, refresh, verify visuals and filters, and compare the measures to published SQL and API results. [Semantic model and refresh guide](../../analytics/power_bi/POWER_BI_DASHBOARD_GUIDE.md)
+During Gate 2 a desktop report remained outside the executed verification. The closure scope retires Desktop and PBIX/PBIP deliverables. The reconciled CSV generation, transactional warehouse and built-in Command reporting remain supported. [CSV export instructions](../deployment/ANALYTICAL_STACK.md#optional-csv-export)
 
 ## Verification checkpoint lineage
 

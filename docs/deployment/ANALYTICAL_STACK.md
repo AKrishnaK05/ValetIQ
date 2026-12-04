@@ -30,7 +30,19 @@ python -B infrastructure/testing/verify_analytical_stack.py --airflow
 
 The verifier creates a unique project with independent databases and volume names. It takes down its containers and retains volumes. The default does not delete application or verification storage. Back up the Phase 4 stream and checkpoint together and use PostgreSQL backups to preserve published state and capacity samples. Restore related state together to the extent possible, compare cursor anchors and run reconciliation before resuming publication.
 
-See the [Power BI construction and refresh guide](../../analytics/power_bi/POWER_BI_DASHBOARD_GUIDE.md) for the local reporting path.
+## Optional CSV export
+
+Export the latest committed operational snapshot using the existing publisher-side export command. Its legacy module name remains part of the integrated source.
+
+```powershell
+$stack = @('--env-file','.env.manual','--profile','app','--profile','streaming','--profile','airflow')
+$export = Join-Path $env:LOCALAPPDATA ('ValetIQ-export-' + (Get-Date -Format 'yyyyMMdd-HHmmss'))
+New-Item -ItemType Directory -Path $export | Out-Null
+docker compose @stack exec -T relay python -m data_engineering.warehouse.export_bi /tmp/valetiq-csv
+docker compose @stack cp relay:/tmp/valetiq-csv/. $export
+```
+
+Open `current.json` for the publication ID, timestamp and generation directory. Use the CSVs from that one directory together. They include sessions, reviews, workforce, parking, capacity, dimensions and quality checks. Command remains the supported interactive reporting surface.
 
 ## Reproduce the synthetic demo
 

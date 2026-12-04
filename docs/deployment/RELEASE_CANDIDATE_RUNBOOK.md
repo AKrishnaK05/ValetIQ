@@ -2,7 +2,7 @@
 
 ## Source gate
 
-RC1 integrates approved engineering commit `d68f354fe82a61c9242a7457db4889e377d573ed` and approved frontend commit `55d08fca94e1e0a8f835bd0e0edf2824bb31cfe1`. The frontend checkpoint tracks Crew?s media acquisition source. Use the tested source checkpoint identified in the [Gate 2 report](../reports/FINAL_INTEGRATION_GATE_02_REPORT.md).
+RC1 integrates approved engineering commit `d68f354fe82a61c9242a7457db4889e377d573ed` and approved frontend commit `55d08fca94e1e0a8f835bd0e0edf2824bb31cfe1`. The frontend checkpoint tracks the Crew media acquisition source. Use the tested source checkpoint identified in the [Gate 2 report](../reports/FINAL_INTEGRATION_GATE_02_REPORT.md).
 
 Record the full approved engineering and frontend commit IDs, verify ancestry, inspect the merge base and overlapping paths, and review the integration patch in a third checkout. The engineering and frontend worktrees remain independent. Use a clean checkout of the reviewed integration commit for acceptance.
 
@@ -11,6 +11,8 @@ Record the full approved engineering and frontend commit IDs, verify ancestry, i
 Use Docker Compose with health-wait support, Python 3.11, a Node 20 patch at or above 20.19.0 and npm, Flutter 3.41.1 and a compatible Android SDK and JDK. Use lockfile installs for both browser bundles and Crew. Provision a separate test workspace for images, dependency caches, test evidence and APKs. The earlier stream verification ran with 12 Docker vCPUs and about 8 GB Docker RAM. Minimum capacity has not been benchmarked. As a planning allowance for a full demonstration with local browsers and an emulator, allocate at least that recorded Docker budget and leave host memory available for browser and emulator processes. Use the core profile for basic operational testing.
 
 ## Deployment sequence
+
+For the owner's first startup after a reboot, use the [manual operation guide](MANUAL_OPERATION_GUIDE.md). It creates an ignored, reusable configuration with an isolated project name.
 
 Set a unique Compose project name, an unused loopback gateway port, and an ignored environment file containing disposable values. Inventory existing projects, containers, volumes and networks before allocating ports. Keep the engineering test database, media, Kafka and Spark state in project-scoped volumes.
 

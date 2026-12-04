@@ -23,7 +23,7 @@ The evidence below comes from the phase reports unless marked as a new Phase 7 c
 | P3 · Kafka and Spark | High | Private broker, declared connector and checkpointed stream. Phase 4 exercised broker persistence and checkpoint restart. | Verified historically. Single broker and local sink limit availability and scale. |
 | P4 · Airflow | High | Phase 5 records PostgreSQL metadata, scheduler, finite publication and retries/backfill. | Historically verified from local source. Committed checkpoint and restart regression pending. Spark runs independently. |
 | P5 · Gold publication | High | Phase 5 records transactional publication, late corrections and retention of the prior snapshot on failure. | Historically verified from local source. Candidate reader consistency, coordinated backup and restore remain open. |
-| P6 · Power BI | Medium | Phase 5 reconciled and refreshed a CSV source and documented the semantic model and DAX. | Partial. Desktop artifact, opening, rendering, filters and Desktop refresh remain pending. |
+| P6 · Power BI | Medium | Phase 5 reconciled and refreshed a CSV source and documented the semantic model and DAX. | Historical partial result. Desktop opening, rendering, filters and refresh were unevaluated. Closure retires this deliverable. |
 | M1 · Demand labels | High | Phase 6 records point-in-time labels and purged splits with baseline comparisons. | Research verified historically from local source. Mature venue calibration remains unmeasured. |
 | M2 · ETA feature parity | High | Phase 6 records corrected held-out evaluation and configured travel-rule serving. | Research verified historically. Learned ETA has no approved serving parity or deployment. |
 | M3 · Model evidence | Medium | Phase 6 records seeds, split provenance, repeat fit and artifact hashes. | Partial. Preserve manifests and reproducible inputs in the approved checkpoint and rerun. |
@@ -40,7 +40,7 @@ The evidence below comes from the phase reports unless marked as a new Phase 7 c
 - D1 through D6. Verified production configuration rejection checks, scoped loopback binding, clean web and Android package builds, PostgreSQL migration and backup/restore. Original UUID layout conversion remains outside this deployment.
 - S1 through S6. 14 actual PostgreSQL and Redis cases passed, including tenant and assignment scope, private media, handover safeguards, concurrency, token races and socket controls. Real UI and outage evidence are in the Gate 2 report.
 - P1 through P5. Disposable Kafka/Spark recovery and warehouse/Airflow suites passed. The final Android journey reconciled all 12 events through Gold.
-- P6. Current export matches warehouse SQL and the live analytical API. Desktop artifact acceptance remains open.
+- P6. The portable CSV export matches warehouse SQL and the live analytical API. The historical Desktop finding was retired from current scope at closure.
 - M1 through M4. Reconciled archived manifests and corrected the displayed surge direction and policy labels. Learned models remain research-only, and optimization remains advisory.
 - F1 through F3. Command, Guest and Crew completed a real controlled journey. Physical devices and the explicitly scoped browser checks in Gate 2 remain open.
 - Audit scope. npm and Python package results are advisory database checks. Container OS scan and hosted workflow execution remain open.

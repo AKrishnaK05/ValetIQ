@@ -1,6 +1,6 @@
 # ValetIQ release acceptance matrix
 
-The engineering and frontend sources are approved and integrated. See the [Gate 2 report](FINAL_INTEGRATION_GATE_02_REPORT.md) for current results and release disposition. The following table records historical Phase 7 evidence.
+The engineering and frontend sources are approved and integrated. RC1 was accepted for controlled academic use at `c86fe927e186c3097107c1cc022114ddc72dee8e`. Current closure scope includes built-in Command analytics and optional CSV exports. See the [Gate 2 report](FINAL_INTEGRATION_GATE_02_REPORT.md) for current results and release disposition. The following table records historical Phase 7 evidence.
 
 | Capability | New verification | Historical evidence | Release status |
 | --- | --- | --- | --- |
@@ -11,7 +11,7 @@ The engineering and frontend sources are approved and integrated. See the [Gate 
 | Kafka, Spark and outbox | Fast Phase 4 contract coverage. | Phase 4 actual acknowledgement, broker outage, recovery, checkpoint, deduplication, quarantine, late events and replay. | Verified against actual services historically. Candidate run blocked. |
 | Gold and tenant analytics | Contract and source review. | Phase 5 actual event reconciliation, backfill, late correction, quality failure and interrupted publication. | Verified historically from local source. Candidate reader and restore verification blocked. |
 | Airflow | Runbook and source review. | Phase 5 actual scheduler, LocalExecutor, retry and backfill. | Verified historically from local source. Candidate restart and recovery pending. |
-| Power BI | Standard Desktop executable path absent. | Phase 5 CSV refresh and reconciliation. | CSV verified historically. Desktop report, refresh and rendering pending. |
+| Power BI | Standard Desktop executable path absent. | Phase 5 CSV refresh and reconciliation. | CSV verified historically. Desktop rendering was unevaluated and has been retired from current scope. |
 | Dataset scale | Historical Parquet footer counts, storage and projected grouping benchmark verified. | Original generator metadata and Phase 4–6 smaller measured workloads. | Dataset inventory and direct Parquet reporting verified. Full historical warehouse publication and SQL reporting unverified. |
 | Operational estimates | Phase 6 interface reviewed. Primary research model manifest reproduced from local source. | Phase 6 linked travel ETA, insufficient-history demand and no learned artifact in custody. | Verified historically from local source. Mature demand and calibration unverified. Learned serving deferred by design. |
 | Optimization and simulation | All 180 local simulation replications matched prior non-timing outputs. | Phase 6 advisory dispatch and 180 simulation runs, including adverse collection delays. | Reproduced from local Phase 6 source. Concurrent shared-facility shadow and committed reproduction pending. Global optimization deferred by design. |
@@ -35,4 +35,4 @@ See the [Phase 7 report](PHASE_07_RELEASE_HARDENING_REPORT.md) for commands and 
 | Research and estimates | Corrected archive values, operational travel rule and advisory boundary verified. |
 | Android | 17 tests, analyzer and debug APK passed. Gallery/GPS data simulated. Physical field acceptance deferred. |
 | Dependencies | Both web audits and backend package audit returned zero known findings. Container OS scan remains open. |
-| Power BI Desktop | Verified portable CSV generation. Desktop artifact acceptance pending. |
+| Portable CSV | Verified against warehouse SQL and the analytics API. Built-in Command pages provide interactive reporting. |
