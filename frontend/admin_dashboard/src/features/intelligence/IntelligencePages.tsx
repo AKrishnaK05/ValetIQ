@@ -595,6 +595,17 @@ export const DataPlatformPage: React.FC<{ token?: string }> = ({ token }) => {
                 <Badge tone={dependencyTone(health.warehouse.status)}>Warehouse: {health.warehouse.status}</Badge>
               )}
             </div>
+            {health.warehouse && (
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 8 }}>
+                <Badge tone="neutral">Warehouse published: {formatUtc(health.warehouse.published?.finished_at)}</Badge>
+                <Badge tone="neutral">Last publication attempt: {health.warehouse.last_run?.outcome ?? 'unknown'}</Badge>
+                {health.warehouse.last_run?.quality?.checks && (
+                  <Badge tone={dependencyTone(health.warehouse.status)}>
+                    Quality findings: {Object.values(health.warehouse.last_run.quality.checks).reduce((count, check) => count + check.count, 0)}
+                  </Badge>
+                )}
+              </div>
+            )}
           </Surface>
 
           <KpiBand
@@ -630,7 +641,7 @@ export const DataPlatformPage: React.FC<{ token?: string }> = ({ token }) => {
                 <div>Operational validated: <strong>{formatNum(health.spark.batch.operational_validated)}</strong></div>
                 <div>Synthetic validated: <strong>{formatNum(health.spark.batch.synthetic_validated)}</strong></div>
                 <div>Quarantined / Duplicates: <strong>{formatNum(health.spark.batch.quarantined)} / {formatNum(health.spark.batch.duplicates)}</strong></div>
-                <div>Processing duration: <strong>{formatNum(health.spark.batch.processing_duration_seconds, 's')}</strong></div>
+                <div>Processing duration: <strong>{formatNum(health.spark.batch.batch_processing_seconds, 's')}</strong></div>
                 <div>Input rows / Rate: <strong>{formatNum(health.spark.input_rows)} / {formatNum(health.spark.processed_rows_per_second, '/s')}</strong></div>
                 <div>Latest operational event: <strong>{formatUtc(health.spark.batch.latest_operational_event_timestamp)}</strong></div>
               </div>

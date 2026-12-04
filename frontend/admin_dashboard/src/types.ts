@@ -129,15 +129,13 @@ export interface PlatformHealthResponse {
     status: PlatformDependencyState;
     published?: {
       run_id?: string | null;
-      published_at?: string | null;
+      finished_at?: string | null;
     } | null;
     last_run?: {
       outcome?: string | null;
-      diagnostic_codes?: string[];
-      dataset?: string | null;
-      source_topic?: string | null;
-      quality_counts?: Record<string, number> | null;
-      reconciliation_inventory?: Record<string, number> | null;
+      quality?: {
+        checks?: Record<string, { severity: string; count: number }>;
+      } | null;
     } | null;
   };
   relay?: {
@@ -156,7 +154,7 @@ export interface PlatformHealthResponse {
       quarantined?: number | null;
       duplicates?: number | null;
       offset_replays?: number | null;
-      processing_duration_seconds?: number | null;
+      batch_processing_seconds?: number | null;
       operational_validated?: number | null;
       synthetic_validated?: number | null;
       last_operational_ingested_at?: string | null;

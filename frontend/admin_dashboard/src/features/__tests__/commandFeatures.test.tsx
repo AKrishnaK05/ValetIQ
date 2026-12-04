@@ -341,7 +341,11 @@ describe('ValetIQ Command Features', () => {
       redis: 'healthy',
       kafka: 'healthy',
       relay: { status: 'healthy' },
-      warehouse: { status: 'healthy' },
+      warehouse: {
+        status: 'degraded',
+        published: { finished_at: '2026-12-03T12:00:15Z' },
+        last_run: { outcome: 'published', quality: { checks: { missing_request_event: { severity: 'warning', count: 1 } } } },
+      },
       spark: {
         status: 'healthy',
         input_rows: 120,
@@ -352,7 +356,7 @@ describe('ValetIQ Command Features', () => {
           synthetic_validated: 20,
           quarantined: 1,
           duplicates: 2,
-          processing_duration_seconds: 1.8,
+          batch_processing_seconds: 1.8,
           latest_operational_event_timestamp: '2026-12-03T12:00:00Z',
         },
       },
@@ -376,6 +380,11 @@ describe('ValetIQ Command Features', () => {
     expect(screen.getByText(/Database: healthy/i)).toBeTruthy();
     expect(screen.getByText(/Operational Freshness/i)).toBeTruthy();
     expect(screen.getByText('30s')).toBeTruthy();
+    expect(screen.getByText('1.8s')).toBeTruthy();
+    expect(screen.getByText('Warehouse: degraded')).toBeTruthy();
+    expect(screen.getByText(/Warehouse published:/i)).toBeTruthy();
+    expect(screen.getByText('Last publication attempt: published')).toBeTruthy();
+    expect(screen.getByText('Quality findings: 1')).toBeTruthy();
   });
 
   it('AnalyticsPage renders Gold warehouse metrics and FeedbackPage renders paginated reviews', async () => {
