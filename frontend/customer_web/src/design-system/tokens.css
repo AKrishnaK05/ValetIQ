@@ -1,0 +1,52 @@
+/* ValetIQ Guest Design System — Automotive Luxury Tokens (Charcoal & Porcelain) */
+
+:root,
+[data-guest-theme='charcoal'] {
+  --viq-guest-font: 'Inter', -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+  --viq-guest-bg: #0C0C0E;
+  --viq-guest-surface: #141418;
+  --viq-guest-surface-2: #1C1C22;
+  --viq-guest-border: rgba(255, 255, 255, 0.1);
+  --viq-guest-text: #FAFAFA;
+  --viq-guest-muted: #A1A1AA;
+  --viq-guest-accent: #D4B483;
+  --viq-guest-accent-strong: #C49D66;
+  --viq-guest-on-accent: #141008;
+  --viq-guest-warn-bg: rgba(245, 158, 11, 0.12);
+  --viq-guest-warn-border: rgba(245, 158, 11, 0.45);
+  --viq-guest-warn-text: #FCD34D;
+  --viq-guest-danger-bg: rgba(239, 68, 68, 0.12);
+  --viq-guest-danger-text: #FCA5A5;
+  --viq-guest-ok: #22C55E;
+}
+
+[data-guest-theme='porcelain'] {
+  --viq-guest-bg: #FAF9F6;
+  --viq-guest-surface: #FFFFFF;
+  --viq-guest-surface-2: #F4F4F5;
+  --viq-guest-border: #E4E4E7;
+  --viq-guest-text: #18181B;
+  --viq-guest-muted: #52525B;
+  --viq-guest-accent: #8C6A32;
+  --viq-guest-accent-strong: #785927;
+  --viq-guest-on-accent: #FFFFFF;
+  --viq-guest-warn-bg: #FFFBEB;
+  --viq-guest-warn-border: #D97706;
+  --viq-guest-warn-text: #92400E;
+  --viq-guest-danger-bg: #FEF2F2;
+  --viq-guest-danger-text: #B91C1C;
+  --viq-guest-ok: #15803D;
+}
+
+.viq-tabular {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    transition-duration: 0.01ms !important;
+    animation-duration: 0.01ms !important;
+  }
+}
