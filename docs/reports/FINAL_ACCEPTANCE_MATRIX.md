@@ -36,3 +36,7 @@ See the [Phase 7 report](PHASE_07_RELEASE_HARDENING_REPORT.md) for commands and 
 | Android | 17 tests, analyzer and debug APK passed. Gallery/GPS data simulated. Physical field acceptance deferred. |
 | Dependencies | Both web audits and backend package audit returned zero known findings. Container OS scan remains open. |
 | Portable CSV | Verified against warehouse SQL and the analytics API. Built-in Command pages provide interactive reporting. |
+
+## Published RC1 CI
+
+The published RC1 run passed six jobs with zero failures. Streaming and analytical CI were skipped because they require manual dispatch. The historical rows above record the evidence available at each gate. [GitHub Actions run](https://github.com/AKrishnaK05/ValetIQ/actions/runs/47513684261)

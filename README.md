@@ -2,6 +2,8 @@
 
 ValetIQ coordinates vehicle custody across venues, valet crews and shared parking facilities. It gives staff a common record of who has the vehicle, where it is parked and whether it can be released. Guests can follow the same journey from a venue QR code.
 
+`main` is the consolidated branch. The [`v1.0.0-rc1` tag](https://github.com/AKrishnaK05/ValetIQ/tree/v1.0.0-rc1) identifies the verified academic release.
+
 | Interface | Workflow |
 | --- | --- |
 | **Command** | Monitor custody, manage venue staff and shared capacity, review feedback, and inspect warehouse reports and pipeline health. |
@@ -74,9 +76,22 @@ Use `-Avd <name>` in place of `-AndroidSerial` to start a configured emulator. [
 
 Demand uses a rolling-hour rule over recent venue-scoped operational Gold events. The chart stays unavailable until the warehouse publication and history gates are satisfied. Retrieval ETA is a travel rule. Departure likelihood lacks an approved serving model. Learned models remain offline research, and optimization comparisons are advisory. [Forecast prerequisites and manual evidence](docs/reports/ACADEMIC_DEMO_VERIFICATION.md) · [Feature contract](docs/architecture/INTELLIGENCE_FEATURE_CONTRACT.md)
 
-RC1 targets a controlled local academic demonstration. Loopback Guest URLs open on the host. Gold requires a successful publication. Physical-device coverage, production capacity, hosted CI execution and full base-image advisory coverage remain unverified.
+RC1 targets a controlled local academic demonstration. Loopback Guest URLs open on the host. Gold requires a successful publication. Physical-device coverage, production capacity testing and full base-image security advisory coverage remain unverified. Hosted streaming and analytical CI require manual dispatch.
 
 ## Verification
+
+Hosted GitHub Actions verification finished with **6 passed, 0 failed and 2 skipped**. Streaming and analytical functionality was verified through controlled local integration testing. [GitHub Actions run](https://github.com/AKrishnaK05/ValetIQ/actions/runs/47513684261)
+
+| CI job | Result |
+| --- | --- |
+| Admin Dashboard Build | Passed |
+| Operational Stack | Passed |
+| Backend Tests | Passed |
+| Customer Web Build | Passed |
+| Docker Compose Validation | Passed |
+| Flutter Verification | Passed |
+| Streaming Stack | Skipped (requires manual dispatch) |
+| Analytical Stack | Skipped (requires manual dispatch) |
 
 Gate 2 recorded 29 Python tests, 15 Command and 11 Guest Vitest tests, three live Command browser tests, 17 Flutter tests, and local PostgreSQL/Redis, Kafka/Spark and Airflow verification. Its report records the tested commits and retries. In a subsequent controlled user-operated run, one completed session and one review yielded 12 outbox events, 12 Kafka acknowledgements and 12 validated Spark events. Airflow published matching event IDs to Gold. [Gate 2 results](docs/reports/FINAL_INTEGRATION_GATE_02_REPORT.md) · [Manual run results](docs/reports/ACADEMIC_DEMO_VERIFICATION.md)
 
@@ -93,12 +108,13 @@ Gate 2 recorded 29 Python tests, 15 Command and 11 Guest Vitest tests, three liv
 
 ## Team contributions
 
-| Member | Contribution |
-| --- | --- |
-| Project Lead | Architecture, synthetic data, data engineering, ML, optimization and integration |
-| Madhav | FastAPI, PostgreSQL, REST and realtime APIs, and operational logic |
-| Ananjay | Flutter Crew and earlier conversation-flow work |
-| Aadhil | React Command, business analytics and earlier reporting work |
-| Azbin | UI and UX, wireframes and design support |
-| Nitin | QA, API tests, load testing and issue tracking |
-| Emad | Literature survey, research, data dictionary and documentation |
+| Member | Responsibility | Contributions |
+| --- | --- | --- |
+| Adwaid | Project Lead & System Integration | System architecture, backend development, cross-component integration, deployment, release management and system-wide testing |
+| Aadhil | Machine Learning & Optimization Lead | Demand forecasting, retrieval ETA prediction, departure likelihood, feature engineering, model evaluation and optimization |
+| Azbin | Machine Learning & Research Support | Data preprocessing, exploratory data analysis, feature engineering, model experimentation and validation |
+| Madhav | Data Engineering Lead | Synthetic data generation, transactional outbox, Kafka, Spark Structured Streaming, Medallion architecture, Airflow, analytical warehouse and pipeline testing |
+| Ananjay | Data Analytics & Visualization Lead | Business Analytics, KPI development, dashboard implementation, visualization and operational performance analysis |
+| Emad | Data Analysis & Research Support | Customer feedback analysis, statistical analysis, data quality validation, literature survey and documentation |
+
+Adwaid leads the project and coordinates overall integration testing. Aadhil leads machine learning and optimization with support from Azbin. Madhav leads data engineering. Ananjay leads data analytics with support from Emad. Quality assurance is shared across technical domains.

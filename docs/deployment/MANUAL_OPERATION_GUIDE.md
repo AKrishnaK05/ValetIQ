@@ -259,4 +259,6 @@ Check the restored schema and confirm a known session before considering any cut
 
 ## Known limits
 
-RC1 was verified for a single-workstation, controlled academic demonstration. The API 36 emulator used a labeled gallery image and injected GPS. Physical cameras, field GPS, cellular connectivity, production capacity, hosted CI execution and full container OS advisory coverage remain outside the verified scope. The warehouse may initially show unavailable until its first publication. Older benchmark numbers and research-model results are kept in the historical reports. [Acceptance matrix](../reports/FINAL_ACCEPTANCE_MATRIX.md)
+RC1 was verified for a single-workstation, controlled academic demonstration. The API 36 emulator used a labeled gallery image and injected GPS. Physical cameras, field GPS, cellular connectivity, production capacity and full container OS advisory coverage remain outside the verified scope. The warehouse may initially show unavailable until its first publication. Older benchmark numbers and research-model results are kept in the historical reports. [Acceptance matrix](../reports/FINAL_ACCEPTANCE_MATRIX.md)
+
+Hosted GitHub Actions passed all six automatic jobs. Streaming and analytical CI require manual dispatch and were skipped in that run. The local integration results are recorded in the Gate 2 report. [GitHub Actions run](https://github.com/AKrishnaK05/ValetIQ/actions/runs/47513684261) · [Gate 2 report](../reports/FINAL_INTEGRATION_GATE_02_REPORT.md)

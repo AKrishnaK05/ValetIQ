@@ -38,4 +38,4 @@ The new release results include 29 fast Python checks, 14 PostgreSQL and Redis i
 
 ## Team contributions
 
-The repository records the project lead, engineering, frontend, data, testing and research responsibilities in its existing contribution table. [Team contributions](../../README.md#team-contributions)
+The README records the current six-member responsibility allocation and the shared approach to quality assurance. [Team contributions](../../README.md#team-contributions)

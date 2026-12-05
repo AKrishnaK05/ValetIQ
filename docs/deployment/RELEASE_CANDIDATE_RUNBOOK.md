@@ -4,7 +4,9 @@
 
 RC1 integrates approved engineering commit `d68f354fe82a61c9242a7457db4889e377d573ed` and approved frontend commit `55d08fca94e1e0a8f835bd0e0edf2824bb31cfe1`. The frontend checkpoint tracks the Crew media acquisition source. Use the tested source checkpoint identified in the [Gate 2 report](../reports/FINAL_INTEGRATION_GATE_02_REPORT.md).
 
-Run release commands from the permanent checkout at `C:\Users\adwai\OneDrive\Documents\LPU\ValetIQ` on `release/valetiq-v1.0-rc1`. The engineering and frontend branches remain available in the same repository. The accepted closure checkpoint is `32a73495cc08bd18bda99d135ccf96febb07b248`. The Gate 2 report records the historical verification worktree.
+Run release commands from the permanent checkout on the consolidated `main` branch. The academic release tag `v1.0.0-rc1` identifies commit `fd83056c50bb9aafad9de9f933036fab8a522a76`. The Gate 2 report records the historical verification worktree. [Academic release tag](https://github.com/AKrishnaK05/ValetIQ/tree/v1.0.0-rc1)
+
+The published hosted CI run passed all six automatic jobs. The streaming and analytical jobs require manual dispatch and were skipped. Their controlled local integration results are recorded in the Gate 2 report. [GitHub Actions run](https://github.com/AKrishnaK05/ValetIQ/actions/runs/47513684261)
 
 ## Workstation and build inputs
 
@@ -12,7 +14,7 @@ Use Docker Compose with health-wait support, Python 3.11, a Node 20 patch at or 
 
 ## Deployment sequence
 
-For the owner's first startup after a reboot, use the [manual operation guide](MANUAL_OPERATION_GUIDE.md). It creates an ignored, reusable configuration with an isolated project name.
+Use the manual operation guide to create the ignored `.env.manual` on first setup. For a retained demo, use `start-demo.ps1`, `check-demo.ps1` and `stop-demo.ps1` from the checkout root. These scripts reuse the existing project and retain its volumes. [Manual operation guide](MANUAL_OPERATION_GUIDE.md)
 
 Set a unique Compose project name, an unused loopback gateway port, and an ignored environment file containing disposable values. Inventory existing projects, containers, volumes and networks before allocating ports. Keep the engineering test database, media, Kafka and Spark state in project-scoped volumes.
 
