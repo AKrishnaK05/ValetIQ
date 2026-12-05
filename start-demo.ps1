@@ -54,8 +54,13 @@ try {
         if (!$AndroidSerial) { throw 'Specify -AndroidSerial for the linked device or -Avd to launch an emulator.' }
         $deadline = (Get-Date).AddSeconds($WaitSeconds)
         do {
-            $boot = & $adb -s $AndroidSerial shell getprop sys.boot_completed 2>$null
-            if ($LASTEXITCODE -eq 0 -and $boot -eq '1') { break }
+            try {
+                $boot = & $adb -s $AndroidSerial shell getprop sys.boot_completed 2>$null
+                if ($LASTEXITCODE -eq 0 -and $boot -eq '1') { break }
+            } catch [System.Management.Automation.RemoteException] {
+                # Windows PowerShell can surface redirected ADB stderr while the device connects.
+                $boot = $null
+            }
             Start-Sleep -Seconds 2
         } while ((Get-Date) -lt $deadline)
         if ($boot -ne '1') { throw "Android $AndroidSerial did not finish booting or authorize ADB. Check adb devices -l." }
