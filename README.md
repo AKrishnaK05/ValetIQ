@@ -72,6 +72,17 @@ Crew can use an existing installation on a booted emulator. The APK's built-in A
 
 Use `-Avd <name>` in place of `-AndroidSerial` to start a configured emulator. [Manual operations and Android setup](docs/deployment/MANUAL_OPERATION_GUIDE.md) · [Demo walkthrough](docs/deployment/DEMONSTRATION_CHEAT_SHEET.md) · [Deployment and verification](docs/deployment/RELEASE_CANDIDATE_RUNBOOK.md)
 
+### Isolated academic simulation
+
+After the local quick start, stop the verified project and prepare the fictional venue once. The simulation reuses its images and ports with separate storage and an ignored `.env.simulation`.
+
+~~~powershell
+.\stop-demo.ps1
+.\prepare-demo-data.ps1 -Days 90 -DailyArrivals 12
+~~~
+
+For later sessions, run `.\start-demo.ps1 -Simulation`, `.\refresh-demo-data.ps1` and `.\check-demo.ps1 -Simulation`. Refresh shortly before presenting to include recent arrivals in the warehouse and rolling-hour forecast. Run `.\stop-demo.ps1 -Simulation` before returning to the verified project with `.\start-demo.ps1`. [Simulation setup and rehearsal evidence](docs/deployment/ACADEMIC_SIMULATION.md)
+
 ## Intelligence and known limits
 
 Demand uses a rolling-hour rule over recent venue-scoped operational Gold events. The chart stays unavailable until the warehouse publication and history gates are satisfied. Retrieval ETA is a travel rule. Departure likelihood lacks an approved serving model. Learned models remain offline research, and optimization comparisons are advisory. [Forecast prerequisites and manual evidence](docs/reports/ACADEMIC_DEMO_VERIFICATION.md) · [Feature contract](docs/architecture/INTELLIGENCE_FEATURE_CONTRACT.md)
@@ -94,6 +105,8 @@ Hosted GitHub Actions verification finished with **6 passed, 0 failed and 2 skip
 | Analytical Stack | Skipped (requires manual dispatch) |
 
 Gate 2 recorded 29 Python tests, 15 Command and 11 Guest Vitest tests, three live Command browser tests, 17 Flutter tests, and local PostgreSQL/Redis, Kafka/Spark and Airflow verification. Its report records the tested commits and retries. In a subsequent controlled user-operated run, one completed session and one review yielded 12 outbox events, 12 Kafka acknowledgements and 12 validated Spark events. Airflow published matching event IDs to Gold. [Gate 2 results](docs/reports/FINAL_INTEGRATION_GATE_02_REPORT.md) · [Manual run results](docs/reports/ACADEMIC_DEMO_VERIFICATION.md)
+
+The separate academic simulation retained **1,298 fictional sessions and 580 reviews** after restart. The running pipeline reconciled **14,408 events** from the outbox through Kafka acknowledgements, Bronze, Silver and Gold with zero observed quality findings, quarantines, duplicates or identity mismatches. The rolling-hour rule returned **3.5, 7 and 14** expected cumulative arrivals at 30, 60 and 120 minutes. This verifies the serving path in a controlled workload. Predictive accuracy and production-scale capacity remain unverified. [Simulation rehearsal evidence](docs/deployment/ACADEMIC_SIMULATION.md#december-5-rehearsal-evidence)
 
 ## Repository layout
 

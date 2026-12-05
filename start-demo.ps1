@@ -1,5 +1,6 @@
 [CmdletBinding()]
 param(
+    [switch]$Simulation,
     [ValidateRange(30, 1800)][int]$WaitSeconds = 360,
     [ValidateRange(0, 1000)][int]$MinimumFreeGB = 5,
     [string]$Avd,
@@ -12,9 +13,10 @@ param(
 . (Join-Path $PSScriptRoot 'demo-common.ps1')
 Push-Location
 try {
-    Initialize-Demo
-    $drive = Get-PSDrive -Name (Get-Location).Drive.Name
-    if ($null -ne $drive.Free -and $drive.Free -lt ($MinimumFreeGB * 1GB)) {
+    Initialize-Demo -Simulation:$Simulation
+    Assert-OtherDemoStopped
+    $checkoutDrive = [IO.DriveInfo]::new([IO.Path]::GetPathRoot((Get-Location).Path))
+    if ($checkoutDrive.AvailableFreeSpace -lt ($MinimumFreeGB * 1GB)) {
         throw "The checkout volume has less than $MinimumFreeGB GB free. Free space or review the threshold."
     }
     Write-Host 'Check the Docker Desktop disk-image drive separately if it differs from the checkout drive.'

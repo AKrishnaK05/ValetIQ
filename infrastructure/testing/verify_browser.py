@@ -21,12 +21,14 @@ def _wait_for(condition, description: str):
     raise AssertionError(f"Timed out waiting for Chrome {description}")
 
 
-def verify_browser(chrome: Path, origin: str, journey: dict, business_name: str, directory: Path) -> None:
+def verify_browser(chrome: Path, origin: str, journey: dict, business_name: str, directory: Path,
+                   *, inspect_command=None) -> None:
     profile = directory / "chrome"
     process = subprocess.Popen(
         [
             str(chrome), "--headless=new", "--remote-debugging-port=0", "--no-first-run",
             "--no-default-browser-check", "--disable-background-networking",
+            "--disable-background-timer-throttling", "--disable-renderer-backgrounding",
             f"--user-data-dir={profile}", "about:blank",
         ],
         stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
@@ -71,8 +73,11 @@ def verify_browser(chrome: Path, origin: str, journey: dict, business_name: str,
             _wait_for(lambda: evaluate("location.pathname === '/' && document.readyState === 'complete'"), "admin shell")
             evaluate(f"localStorage.setItem('valetiq_auth', {json.dumps(json.dumps(journey['auth']))})")
             call("Page.reload")
-            _wait_for(lambda: evaluate(visible(journey["ticket_code"])), "admin rendering the synthetic ticket")
-        print("Chrome rendered the customer deep link after reload and showed the ticket on the admin dashboard.", flush=True)
+            if journey.get("ticket_code"):
+                _wait_for(lambda: evaluate(visible(journey["ticket_code"])), "admin rendering the synthetic ticket")
+            if inspect_command is not None:
+                inspect_command(evaluate, visible)
+        print("Chrome rendered the customer deep link after reload and the requested Command views.", flush=True)
     finally:
         process.terminate()
         try:

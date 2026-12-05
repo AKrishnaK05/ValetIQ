@@ -1,0 +1,15 @@
+services:
+  backend:
+    image: ${SIMULATION_IMAGE_PROJECT:?Set SIMULATION_IMAGE_PROJECT}-backend:operational
+  migrate:
+    image: ${SIMULATION_IMAGE_PROJECT:?Set SIMULATION_IMAGE_PROJECT}-backend:operational
+  seed:
+    image: ${SIMULATION_IMAGE_PROJECT:?Set SIMULATION_IMAGE_PROJECT}-backend:operational
+  admin_dashboard:
+    image: ${SIMULATION_IMAGE_PROJECT:?Set SIMULATION_IMAGE_PROJECT}-admin_dashboard
+  relay:
+    image: ${SIMULATION_IMAGE_PROJECT:?Set SIMULATION_IMAGE_PROJECT}-relay
+  spark_stream:
+    image: ${SIMULATION_IMAGE_PROJECT:?Set SIMULATION_IMAGE_PROJECT}-spark_stream
+  airflow:
+    image: ${SIMULATION_IMAGE_PROJECT:?Set SIMULATION_IMAGE_PROJECT}-airflow

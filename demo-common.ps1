@@ -8,6 +8,8 @@ function Invoke-DemoCompose {
 }
 
 function Initialize-Demo {
+    param([switch]$Simulation)
+
     Set-Location -LiteralPath $PSScriptRoot
     foreach ($file in 'docker-compose.yml', '.env.manual', 'backend/app/main.py') {
         if (!(Test-Path -LiteralPath $file -PathType Leaf)) {
@@ -16,12 +18,20 @@ function Initialize-Demo {
     }
     if (!(Get-Command docker -ErrorAction SilentlyContinue)) { throw 'Install Docker Desktop and Compose.' }
 
+    $configFile = if ($Simulation) { '.env.simulation' } else { '.env.manual' }
+    if (!(Test-Path -LiteralPath $configFile -PathType Leaf)) { throw "Missing $configFile. Run prepare-demo-data.ps1 for the simulation." }
     $settings = @{}
-    foreach ($line in Get-Content -LiteralPath '.env.manual') {
+    foreach ($line in Get-Content -LiteralPath $configFile) {
         if ($line -match '^\s*([A-Z][A-Z0-9_]*)\s*=\s*(.*?)\s*$') { $settings[$Matches[1]] = $Matches[2] }
     }
     $project = $settings['COMPOSE_PROJECT_NAME']
-    if ($project -cnotmatch '^valetiq-manual-[a-z0-9][a-z0-9_-]*$') { throw 'Use the retained valetiq-manual-* project in .env.manual.' }
+    $projectPattern = if ($Simulation) { '^valetiq-academic-simulation$' } else { '^valetiq-manual-[a-z0-9][a-z0-9_-]*$' }
+    if ($project -cnotmatch $projectPattern) { throw "Unexpected demo project in $configFile." }
+    if ($Simulation -and ($settings['POSTGRES_DB'] -ne 'valetiq_academic_simulation' -or
+        $settings['KAFKA_EVENT_TOPIC'] -ne 'valetiq.academic.simulation' -or
+        $settings['SIMULATION_IMAGE_PROJECT'] -cnotmatch '^valetiq-manual-[a-z0-9][a-z0-9_-]*$')) {
+        throw 'The simulation requires its own database and Kafka topic and the retained project image names.'
+    }
     foreach ($key in 'GATEWAY_PORT', 'AIRFLOW_PORT') {
         $port = 0
         if (!([int]::TryParse($settings[$key], [ref]$port)) -or $port -lt 1024 -or $port -gt 65535) {
@@ -42,7 +52,7 @@ function Initialize-Demo {
     }
     $source = Get-Content -Raw -LiteralPath 'docker-compose.yml'
     $keys = [regex]::Matches($source, '\$\{([A-Z][A-Z0-9_]*)') | ForEach-Object { $_.Groups[1].Value } | Sort-Object -Unique
-    foreach ($key in @($keys) + @('COMPOSE_FILE', 'COMPOSE_ENV_FILES', 'COMPOSE_PROFILES')) {
+    foreach ($key in @($keys) + @('COMPOSE_FILE', 'COMPOSE_ENV_FILES', 'COMPOSE_PROFILES', 'SIMULATION_IMAGE_PROJECT')) {
         if (Test-Path "Env:$key") { throw "Clear the inherited $key variable in this PowerShell session and rerun." }
     }
     foreach ($key in 'DATABASE_URL', 'OUTBOX_PG_DSN', 'REDIS_URL') {
@@ -53,11 +63,32 @@ function Initialize-Demo {
     if ($LASTEXITCODE -ne 0 -or $engine -ne 'linux') {
         throw 'Start Docker Desktop with Linux containers and wait for docker version to show a Server section.'
     }
-    $script:DemoCompose = @('--project-name', $project, '--env-file', '.env.manual', '--file',
+    $script:DemoCompose = @('--project-name', $project, '--env-file', $configFile, '--file',
         'docker-compose.yml', '--profile', 'app', '--profile', 'streaming', '--profile', 'airflow')
+    if ($Simulation) {
+        $script:DemoCompose += @('--file', 'docker-compose.simulation.yml')
+        Write-Host 'ACADEMIC SIMULATION | fictional customer activity'
+    }
+    $original = Get-Content -LiteralPath '.env.manual' | Where-Object { $_ -match '^COMPOSE_PROJECT_NAME=valetiq-manual-[a-z0-9_-]+$' }
+    $script:OtherDemoProject = if ($Simulation) { $original -replace '^COMPOSE_PROJECT_NAME=' } else { 'valetiq-academic-simulation' }
+    if (!$OtherDemoProject) { throw 'Cannot identify the other demo project safely.' }
     $script:DemoServices = @('admin_dashboard', 'backend', 'postgres', 'redis', 'kafka',
         'relay', 'spark_stream', 'airflow', 'airflow_metadata')
     Invoke-DemoCompose config --quiet
+}
+
+function Assert-OtherDemoStopped {
+    $running = & docker ps --filter "label=com.docker.compose.project=$OtherDemoProject" --format '{{.Names}}'
+    if ($LASTEXITCODE -ne 0) { throw 'Could not inspect other demo project.' }
+    if ($running) { throw "Stop $OtherDemoProject before starting this demo. The projects share the gateway port." }
+}
+
+function Invoke-DemoSimulation {
+    $calibration = [Convert]::ToBase64String([IO.File]::ReadAllBytes(
+        (Join-Path $PSScriptRoot 'data_generation/generators/public_calibration.py')))
+    Get-Content -Raw -LiteralPath 'infrastructure/testing/simulate_demo.py' |
+        & docker compose @script:DemoCompose exec -T -e "SIMULATION_CALIBRATION=$calibration" backend python - @args
+    if ($LASTEXITCODE -ne 0) { throw 'The isolated simulation transaction failed.' }
 }
 
 function Get-DemoContainers {
