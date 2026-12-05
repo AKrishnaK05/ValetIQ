@@ -92,6 +92,17 @@ docker compose @stack exec -T airflow airflow dags unpause valetiq_medallion_pip
 
 ### Daily startup and rebuild
 
+After first startup, use the root scripts for daily operation. They reuse the existing images and project configuration. Shutdown stops the demo services and retains the volumes. The check verifies container state, gateway routes, Airflow scheduler and DAG availability. Confirm fresh stream progress and publication in Observatory before presenting analytics.
+
+```powershell
+.\start-demo.ps1
+.\check-demo.ps1
+# After the demonstration
+.\stop-demo.ps1
+```
+
+To use the installed Crew APK on an already booted emulator, add `-AndroidSerial emulator-5554 -RestoreAdbReverse -LaunchCrew` to startup. Use `-Avd <name>` in place of the serial to start a configured emulator.
+
 In a fresh PowerShell, change into the release directory and define `$stack` as above. Reuse `.env.manual` and the same project name. Start the same services without building or seeding.
 
 ```powershell

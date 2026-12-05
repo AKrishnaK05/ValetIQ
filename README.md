@@ -1,38 +1,95 @@
-﻿# ValetIQ
+# ValetIQ
 
-ValetIQ coordinates vehicle custody across venues, valet crews and shared parking facilities. It tracks each handoff, protects inspection media and pickup codes, and reconciles operational events into historical reports.
+ValetIQ coordinates vehicle custody across venues, valet crews and shared parking facilities. It gives staff a common record of who has the vehicle, where it is parked and whether it can be released. Guests can follow the same journey from a venue QR code.
 
-| Application | Who uses it | Main workflow |
-| --- | --- | --- |
-| Command | Venue and platform operators | Monitor sessions, manage staff and facilities, and review operational and analytical evidence. |
-| Guest | Vehicle owners | Open a venue QR, register, track custody, request retrieval, present a pickup code and leave feedback. |
-| Crew | Assigned valets | Accept tasks, document inspections, confirm parking, retrieve vehicles and complete authorized handover. |
+| Interface | Workflow |
+| --- | --- |
+| **Command** | Monitor custody, manage venue staff and shared capacity, review feedback, and inspect warehouse reports and pipeline health. |
+| **Guest** | Register from a venue QR, track custody, request retrieval, present a pickup code and leave a review. |
+| **Crew** | Accept assigned work, capture inspection evidence, confirm parking, retrieve vehicles and record authorized handover. |
 
-Command and Guest use React, TypeScript and Vite. Crew uses Flutter for Android. Nginx routes browser traffic to the frontend and FastAPI. PostgreSQL and Alembic govern custody, Redis supports rate limiting and realtime, and the optional Kafka, Spark and Airflow services move events into transactional PostgreSQL Gold. Command provides built-in analytics and customer feedback. The warehouse also supports optional CSV exports. [Architecture](docs/architecture/system_architecture.md) · [API reference](docs/api/FINAL_API_REFERENCE_INDEX.md)
+![Command Data Platform Observatory from the live Gate 2 application](docs/reports/assets/gate02/command-data-platform-final.png)
 
-![Command overview in Daylight with mocked data](docs/reports/assets/phase07/command-daylight-mocked.png)
+[Guest retrieval](docs/reports/assets/gate02/guest-retrieval.png) · [Crew parking guidance](docs/reports/assets/gate02/crew-parking-guidance.png) · [Integration evidence](docs/reports/FINAL_INTEGRATION_GATE_02_REPORT.md)
 
-[Command Nighttime screenshot](docs/reports/assets/phase07/command-nighttime-mocked.png) · [Guest onboarding screenshot](docs/reports/assets/phase07/guest-onboarding-mocked.png)
+## System architecture
+
+```mermaid
+flowchart LR
+    Command --> Gateway["Nginx gateway"]
+    Guest --> Gateway
+    Crew["Crew for Android"] --> Gateway
+    Gateway --> API["FastAPI REST and WebSocket"]
+    API --> Operational["PostgreSQL operational tables"]
+    API --> Redis["Redis rate limits and realtime"]
+    API --> Media["Private inspection uploads"]
+    API --> Gold["PostgreSQL dw schema"]
+    Alembic --> Operational
+```
+
+Command and Guest use React, TypeScript and Vite. Crew uses Flutter and Dart. The local stack uses Docker Compose, Nginx, FastAPI, SQLAlchemy, Alembic, PostgreSQL and Redis. The data pipeline uses Kafka, Spark Structured Streaming, SQLite stream storage and Airflow.
+
+```mermaid
+flowchart LR
+    Transaction["Custody transaction"] --> Outbox["Transactional outbox"]
+    Outbox --> Relay["Relay records broker acknowledgement"]
+    Relay --> Kafka
+    Kafka --> Spark["Spark Structured Streaming"]
+    Spark --> Bronze["Bronze raw deliveries"]
+    Bronze --> Silver["Silver validated and deduplicated events"]
+    Bronze --> Quarantine
+    Silver --> Publisher["Airflow validation and publication"]
+    Publisher --> Gold["Gold facts and aggregates"]
+    Gold --> Reports["Command reports and CSV"]
+    Gold --> Demand["Demand rule"]
+```
+
+PostgreSQL operational tables own custody, assignments, reviews and the outbox. A custody write and its outbox event commit together. Kafka acknowledgement coordinates provide delivery evidence. Spark retains raw deliveries in Bronze, validates events in Silver and deduplicates logical events by identity. Airflow publishes quality-checked Gold data transactionally into the `dw` schema. The local release shares a PostgreSQL instance between operational tables and the analytical warehouse. Airflow has its own metadata database. [Data architecture](docs/architecture/ANALYTICAL_PLATFORM_ARCHITECTURE.md) · [Event streaming](docs/architecture/EVENT_STREAMING_ARCHITECTURE.md)
+
+Role and tenant checks scope venue, session and warehouse access. Assignment checks gate Crew actions. Database transactions and locks serialize custody transitions and shared parking allocation. Inspection media requires authorization. Pickup verification, one-use WebSocket tickets and Redis-backed rate limits protect sensitive actions. [Permissions matrix](docs/security/PERMISSIONS_MATRIX.md) · [Threat model](docs/security/THREAT_MODEL.md)
 
 ## Local quick start
 
-Use Docker Compose with health-wait support. Start from the permanent checkout at `C:\Users\adwai\OneDrive\Documents\LPU\ValetIQ`. Use a fresh project name and unused loopback gateway port for the first demonstration. The sample environment is for local demonstration.
+1. Start Docker Desktop with Linux containers and Compose support for `up --wait`.
+2. In a fresh checkout, follow [First startup](docs/deployment/MANUAL_OPERATION_GUIDE.md#2-first-startup) to create the ignored `.env.manual`, build the images and seed an isolated venue. Keep the existing `.env.manual` when reopening a retained demo.
+3. Run the scripts from Windows PowerShell.
 
 ~~~powershell
-docker compose -p valetiq-demo-local --env-file .env.example --profile app build backend admin_dashboard
-docker compose -p valetiq-demo-local --env-file .env.example --profile app run --rm seed
-docker compose -p valetiq-demo-local --env-file .env.example --profile app up --no-build --wait
+.\start-demo.ps1
+.\check-demo.ps1
+.\stop-demo.ps1
 ~~~
 
-With the sample gateway port, open Command at **http://127.0.0.1:5173/** and Guest at **http://127.0.0.1:5173/valet/REST-A** after seeding. Check **/health/ready** before starting a journey. Add the streaming profile for the relay, Kafka and Spark, then add Airflow for scheduled analytical publication. Intelligence verification and the full demonstration require the reviewed Phase 5 and 6 inputs. [Release profiles and tests](docs/deployment/RELEASE_CANDIDATE_RUNBOOK.md) · [Demonstration runbook](docs/deployment/DEMONSTRATION_RUNBOOK.md)
+With the guide's example ports, Command is at **http://127.0.0.1:25173/**, Guest is at **http://127.0.0.1:25173/valet/REST-A**, and Airflow is at **http://127.0.0.1:28081/**. The check script prints the configured addresses. Stop preserves the project containers and volumes. Keep credentials in private local configuration.
 
-## Tests and evidence
+Crew can use an existing installation on a booted emulator. The APK's built-in API base must match the configured gateway port.
 
-Run the fast Python suite with test settings and disposable media, using `python -B -m pytest -p no:cacheprovider -q backend/tests data_engineering/tests`. In each web app run `npm ci`, `npm run build`, `npm exec -- vitest run` and `npm exec -- playwright test`. The real-backend browser suite requires its dedicated gateway and fixtures. From `frontend/valet_app`, use the locked Flutter install, analyzer, tests and Android debug build commands in the release runbook.
+~~~powershell
+.\start-demo.ps1 -AndroidSerial emulator-5554 -RestoreAdbReverse -LaunchCrew
+~~~
 
-Live custody records, published historical aggregates, operational estimates, synthetic datasets and simulated outcomes have separate provenance. The corrected study measured retrieval MAE of 162.31 seconds for the facility mean and 283.05 seconds for LightGBM. Learned models remain research-only. In the event-surge simulation the optimized policy increased mean collection wait from 362.22 to 986.95 seconds. Optimization remains advisory. [Intelligence study](docs/reports/PHASE_06_INTELLIGENCE_REPORT.md) · [Capstone report](docs/reports/final_capstone_report.md)
+Use `-Avd <name>` in place of `-AndroidSerial` to start a configured emulator. [Manual operations and Android setup](docs/deployment/MANUAL_OPERATION_GUIDE.md) · [Demo walkthrough](docs/deployment/DEMONSTRATION_CHEAT_SHEET.md) · [Deployment and verification](docs/deployment/RELEASE_CANDIDATE_RUNBOOK.md)
 
-The approved checkpoints are merged on the isolated RC1 branch. RC1 was accepted for controlled academic use. Start with the [manual operation guide](docs/deployment/MANUAL_OPERATION_GUIDE.md) or the [demonstration cheat sheet](docs/deployment/DEMONSTRATION_CHEAT_SHEET.md). The Gate 2 report records the tested source and release evidence. [Gate 2 report](docs/reports/FINAL_INTEGRATION_GATE_02_REPORT.md)
+## Intelligence and known limits
+
+Demand uses a rolling-hour rule over recent venue-scoped operational Gold events. The chart stays unavailable until the warehouse publication and history gates are satisfied. Retrieval ETA is a travel rule. Departure likelihood lacks an approved serving model. Learned models remain offline research, and optimization comparisons are advisory. [Forecast prerequisites and manual evidence](docs/reports/ACADEMIC_DEMO_VERIFICATION.md) · [Feature contract](docs/architecture/INTELLIGENCE_FEATURE_CONTRACT.md)
+
+RC1 targets a controlled local academic demonstration. Loopback Guest URLs open on the host. Gold requires a successful publication. Physical-device coverage, production capacity, hosted CI execution and full base-image advisory coverage remain unverified.
+
+## Verification
+
+Gate 2 recorded 29 Python tests, 15 Command and 11 Guest Vitest tests, three live Command browser tests, 17 Flutter tests, and local PostgreSQL/Redis, Kafka/Spark and Airflow verification. Its report records the tested commits and retries. In a subsequent controlled user-operated run, one completed session and one review yielded 12 outbox events, 12 Kafka acknowledgements and 12 validated Spark events. Airflow published matching event IDs to Gold. [Gate 2 results](docs/reports/FINAL_INTEGRATION_GATE_02_REPORT.md) · [Manual run results](docs/reports/ACADEMIC_DEMO_VERIFICATION.md)
+
+## Repository layout
+
+| Path | Contents |
+| --- | --- |
+| `backend/` | API, custody services, database migrations and tests |
+| `frontend/` | Command, Guest and Crew |
+| `data_engineering/` | Relay, Spark, Airflow and warehouse publication |
+| `machine_learning/` | Inference rules, evaluation and advisory optimization |
+| `infrastructure/` | Container builds, deployment and integration harnesses |
+| `docs/` | Architecture, API contracts, runbooks and acceptance reports |
 
 ## Team contributions
 
