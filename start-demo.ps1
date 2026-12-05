@@ -75,6 +75,18 @@ try {
             $launch = & $adb -s $AndroidSerial shell am start -W -n "$package/.MainActivity"
             $launch | Write-Host
             if ($LASTEXITCODE -ne 0 -or $launch -match '^(Error|Exception)') { throw 'Crew launch failed. Inspect the installed APK.' }
+            if ($launch -notcontains 'Status: ok') {
+                # A cold Flutter launch can outlast Android's activity-manager wait.
+                $deadline = (Get-Date).AddSeconds(30)
+                do {
+                    $activities = & $adb -s $AndroidSerial shell dumpsys activity activities
+                    $foreground = $activities -match "(topResumedActivity|mResumedActivity).* $([regex]::Escape($package))/"
+                    if ($foreground) { break }
+                    Start-Sleep -Seconds 2
+                } while ((Get-Date) -lt $deadline)
+                if (!$foreground) { throw 'Crew did not reach the foreground. Open the installed app and verify its configured API base.' }
+            }
+            Write-Host "Crew is open on $AndroidSerial."
         }
     }
 } finally {
