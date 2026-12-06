@@ -38,4 +38,4 @@ The new release results include 29 fast Python checks, 14 PostgreSQL and Redis i
 
 ## Team contributions
 
-The README records the current six-member responsibility allocation and the shared approach to quality assurance. [Team contributions](../../README.md#team-contributions)
+The README records the seven-member responsibility allocation. Adwaid Krishna K is Project Lead, and Madhav Hemakumar is Data Engineering Lead. Nitin Gupta’s assigned showcase scope covers the Data Platform Observatory, pipeline health monitoring, Airflow execution, warehouse publication status and data engineering support. Quality assurance is shared across the team. [Team contributions](../../README.md#team-contributions)

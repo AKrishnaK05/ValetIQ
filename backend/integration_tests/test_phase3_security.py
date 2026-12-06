@@ -129,7 +129,16 @@ async def test_two_tenant_physical_handover_and_private_media(realm):
                    json={"zone": "A", "row_label": "1", "start_slot": 1, "end_slot": 2})
     await call(client, "GET", f"/api/v1/facilities/{private_b}/occupancy", 403, headers=admin_a)
     await call(client, "GET", f"/api/v1/facilities/{shared}/occupancy", 200, headers=admin_a)
-    await call(client, "GET", f"/api/v1/facilities/{shared}/spaces", 403, headers=admin_a)
+    shared_spaces = f"/api/v1/facilities/{shared}/spaces"
+    await call(client, "POST", f"{shared_spaces}/bulk", 201, headers=platform,
+               json={"zone": "Shared", "row_label": "1", "start_slot": 1, "end_slot": 1})
+    for admin in (admin_a, admin_b):
+        roster = (await call(client, "GET", shared_spaces, 200, headers=admin)).json()
+        assert [(bay["facility_id"], bay["zone"], bay["slot_number"]) for bay in roster] == [
+            (shared, "Shared", "01"),
+        ]
+    await call(client, "GET", f"/api/v1/facilities/{private_b}/spaces", 403, headers=admin_a)
+    await call(client, "GET", shared_spaces, 403, headers=staff_a)
     for forbidden in (private_b, shared):
         await call(client, "POST", f"/api/v1/facilities/{forbidden}/spaces/bulk", 403, headers=admin_a,
                    json={"zone": "A", "row_label": "1", "start_slot": 1, "end_slot": 2})
