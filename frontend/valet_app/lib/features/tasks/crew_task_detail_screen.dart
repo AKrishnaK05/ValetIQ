@@ -199,9 +199,6 @@ class _CrewTaskDetailScreenState extends State<CrewTaskDetailScreen> {
 
   Widget? _buildGuidanceWidget(CrewTaskPhase phase, CrewSession sess) {
     final loc = sess.parkingLocation;
-    if (phase == CrewTaskPhase.completed || phase == CrewTaskPhase.cancelled) {
-      return null;
-    }
     if (phase == CrewTaskPhase.readyForPickup) {
       return const Column(
         crossAxisAlignment: CrossAxisAlignment.start,
@@ -237,10 +234,8 @@ class _CrewTaskDetailScreenState extends State<CrewTaskDetailScreen> {
         ],
       );
     }
-    return const Text(
-      'Meet guest at Main Entrance Arrival Lane to inspect and collect keys.',
-      style: ValetTypography.guidance,
-    );
+    final guidance = crewTaskGuidance(phase, loc);
+    return guidance == null ? null : Text(guidance, style: ValetTypography.guidance);
   }
 
   @override

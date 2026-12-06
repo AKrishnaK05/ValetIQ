@@ -15,6 +15,19 @@ import 'package:valetiq_valet_app/models/crew_models.dart';
 import 'package:valetiq_valet_app/services/api_client.dart';
 
 void main() {
+  test('parking and handover guidance follows the confirmed session state', () {
+    final parked = mapCrewTaskPhase(
+      sessionStatus: 'PARKED',
+      assignmentType: 'COLLECTION',
+      assignmentStatus: 'ASSIGNED',
+    );
+    expect(crewTaskGuidance(parked, null), 'Vehicle parked. Collection complete.');
+    expect(
+      crewTaskGuidance(CrewTaskPhase.completed, null),
+      'Vehicle returned to the guest. Handover complete.',
+    );
+  });
+
   test('mapCrewTaskPhase maps server states deterministically without modulo progression', () {
     expect(
       mapCrewTaskPhase(sessionStatus: 'COLLECTION_ASSIGNED', assignmentType: 'COLLECTION', assignmentStatus: 'ASSIGNED'),

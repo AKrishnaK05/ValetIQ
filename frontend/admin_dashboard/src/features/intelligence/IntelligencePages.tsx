@@ -33,9 +33,9 @@ function formatUtc(iso?: string | null): string {
   return Number.isNaN(d.getTime()) ? iso : d.toISOString().replace('T', ' ').slice(0, 19) + ' UTC';
 }
 
-function formatNum(v: number | null | undefined, suffix = ''): string {
+function formatNum(v: number | null | undefined, suffix = '', decimalPlaces?: number): string {
   if (v == null || Number.isNaN(v)) return '—';
-  return `${v}${suffix}`;
+  return `${decimalPlaces === undefined ? v : v.toFixed(decimalPlaces)}${suffix}`;
 }
 
 function defaultDateWindow(): { start: string; end: string } {
@@ -462,8 +462,8 @@ export const AnalyticsPage: React.FC<{
               },
               {
                 label: 'Retrieval Mean / P95',
-                value: formatNum(warehouse.retrieval.mean_seconds, 's'),
-                meta: `Median ${formatNum(warehouse.retrieval.median_seconds, 's')} · P95 ${formatNum(warehouse.retrieval.p95_seconds, 's')}`,
+                value: formatNum(warehouse.retrieval.mean_seconds, 's', 2),
+                meta: `Median ${formatNum(warehouse.retrieval.median_seconds, 's', 2)} · P95 ${formatNum(warehouse.retrieval.p95_seconds, 's', 2)}`,
               },
               {
                 label: 'SLA Compliance (300s)',
@@ -706,11 +706,11 @@ export const FeedbackPage: React.FC<{
         <KpiBand
           items={[
             { label: 'Total Reviews', value: whReviews?.review_count ?? historical.data?.review_count ?? 0 },
-            { label: 'Overall Rating', value: `${whReviews?.overall ?? historical.data?.avg_overall_rating ?? '—'} ★`, tone: 'ok' },
-            { label: 'Waiting Time', value: formatNum(whReviews?.waiting_time, ' ★') },
-            { label: 'Staff Behavior', value: formatNum(whReviews?.staff_behavior, ' ★') },
-            { label: 'Vehicle Handling', value: formatNum(whReviews?.vehicle_handling, ' ★') },
-            { label: 'Communication', value: formatNum(whReviews?.communication, ' ★') },
+            { label: 'Overall Rating', value: formatNum(whReviews?.overall ?? historical.data?.avg_overall_rating, ' ★', 2), tone: 'ok' },
+            { label: 'Waiting Time', value: formatNum(whReviews?.waiting_time, ' ★', 2) },
+            { label: 'Staff Behavior', value: formatNum(whReviews?.staff_behavior, ' ★', 2) },
+            { label: 'Vehicle Handling', value: formatNum(whReviews?.vehicle_handling, ' ★', 2) },
+            { label: 'Communication', value: formatNum(whReviews?.communication, ' ★', 2) },
           ]}
         />
       )}

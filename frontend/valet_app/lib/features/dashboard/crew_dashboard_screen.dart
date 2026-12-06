@@ -466,11 +466,15 @@ class _CrewDashboardScreenState extends State<CrewDashboardScreen> with WidgetsB
                                 nextTask.vehicleColor!,
                             ].join(' · '),
                             ticketCode: nextTask.ticketCode,
-                            guidance: nextTask.assignmentType == 'RETRIEVAL'
-                                ? (nextTask.parkingLocation != null
-                                    ? 'Retrieve from ${nextTask.parkingLocation!.formattedBay} to Main Pickup Desk.'
-                                    : 'Retrieve vehicle from assigned bay and bring to Main Pickup Desk.')
-                                : 'Meet guest at Main Entrance Arrival Lane to inspect and collect keys.',
+                            guidance: crewTaskGuidance(
+                              mapCrewTaskPhase(
+                                sessionStatus: nextTask.sessionStatus ??
+                                    (nextTask.assignmentType == 'RETRIEVAL' ? 'RETRIEVAL_REQUESTED' : 'REQUESTED'),
+                                assignmentType: nextTask.assignmentType,
+                                assignmentStatus: nextTask.assignmentStatus,
+                              ),
+                              nextTask.parkingLocation,
+                            ),
                           ),
                           const SizedBox(height: 12),
                           PrimaryTaskButton(

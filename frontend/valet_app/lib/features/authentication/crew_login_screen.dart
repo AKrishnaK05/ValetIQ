@@ -1,4 +1,5 @@
 import 'package:flutter/material.dart';
+import 'package:http/http.dart' show ClientException;
 import '../../core/configuration/crew_config.dart';
 import '../../core/storage/credential_store.dart';
 import '../../design_system/crew_components.dart';
@@ -30,9 +31,6 @@ class CrewLoginScreen extends StatefulWidget {
 class _CrewLoginScreenState extends State<CrewLoginScreen> {
   final _emailCtrl = TextEditingController();
   final _passCtrl = TextEditingController();
-  late final TextEditingController _urlCtrl = TextEditingController(
-    text: widget.api.baseUrl.isNotEmpty ? widget.api.baseUrl : CrewConfig.defaultApiBaseUrl,
-  );
   bool _obscurePassword = true;
   bool _loading = false;
   String? _error;
@@ -41,7 +39,6 @@ class _CrewLoginScreenState extends State<CrewLoginScreen> {
   void dispose() {
     _emailCtrl.dispose();
     _passCtrl.dispose();
-    _urlCtrl.dispose();
     super.dispose();
   }
 
@@ -59,13 +56,9 @@ class _CrewLoginScreenState extends State<CrewLoginScreen> {
     });
 
     try {
-      final candidateUrl = CrewConfig.allowCustomOriginOverride && _urlCtrl.text.trim().isNotEmpty
-          ? _urlCtrl.text.trim()
-          : widget.api.baseUrl;
-      if (!CrewConfig.isPermittedBaseUrl(candidateUrl)) {
+      if (!CrewConfig.isPermittedBaseUrl(widget.api.baseUrl)) {
         throw ValetApiException('Invalid or insecure backend API URL.', 400);
       }
-      widget.api.baseUrl = candidateUrl;
       final res = await widget.api.login(email, pass);
       if (res['role'] != 'VALET') {
         await widget.api.logout();
@@ -81,8 +74,12 @@ class _CrewLoginScreenState extends State<CrewLoginScreen> {
         ),
       );
       widget.onAuthenticated();
+    } on ClientException {
+      if (mounted) {
+        setState(() => _error = 'Cannot reach the Crew server. Check your connection and try again.');
+      }
     } catch (e) {
-      setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
+      if (mounted) setState(() => _error = e.toString().replaceFirst('Exception: ', ''));
     } finally {
       if (mounted) setState(() => _loading = false);
     }
@@ -170,17 +167,6 @@ class _CrewLoginScreenState extends State<CrewLoginScreen> {
                             ),
                           ),
                         ),
-                      if (CrewConfig.allowCustomOriginOverride) ...[
-                        TextField(
-                          controller: _urlCtrl,
-                          keyboardType: TextInputType.url,
-                          decoration: const InputDecoration(
-                            labelText: 'Backend API URL',
-                            border: OutlineInputBorder(),
-                          ),
-                        ),
-                        const SizedBox(height: 12),
-                      ],
                       TextField(
                         controller: _emailCtrl,
                         keyboardType: TextInputType.emailAddress,

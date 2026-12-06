@@ -231,6 +231,7 @@ CrewTaskPhase mapCrewTaskPhase({
 }) {
   if (sessionStatus == 'COMPLETED') return CrewTaskPhase.completed;
   if (sessionStatus == 'CANCELLED') return CrewTaskPhase.cancelled;
+  if (sessionStatus == 'PARKED') return CrewTaskPhase.parked;
 
   if (assignmentStatus == 'ASSIGNED') {
     return assignmentType == 'RETRIEVAL'
@@ -241,10 +242,26 @@ CrewTaskPhase mapCrewTaskPhase({
   return switch (sessionStatus) {
     'REQUESTED' || 'COLLECTION_ASSIGNED' => CrewTaskPhase.collectionInspection,
     'RECEIVED' || 'PARKING_ASSIGNED' => CrewTaskPhase.parkingConfirm,
-    'PARKED' => CrewTaskPhase.parked,
     'RETRIEVAL_REQUESTED' || 'RETRIEVAL_ASSIGNED' => CrewTaskPhase.retrievalStart,
     'RETRIEVING' => CrewTaskPhase.retrievalMarkReady,
     'READY_FOR_PICKUP' => CrewTaskPhase.readyForPickup,
     _ => CrewTaskPhase.unknown,
+  };
+}
+
+String? crewTaskGuidance(CrewTaskPhase phase, CrewParkingLocation? location) {
+  final bay = location?.formattedBay;
+  return switch (phase) {
+    CrewTaskPhase.collectionRespond || CrewTaskPhase.collectionInspection =>
+      'Meet guest at Main Entrance Arrival Lane to inspect and collect keys.',
+    CrewTaskPhase.parkingConfirm =>
+      bay == null ? 'Park the vehicle in the assigned bay.' : 'Park the vehicle in $bay.',
+    CrewTaskPhase.parked =>
+      bay == null ? 'Vehicle parked. Collection complete.' : 'Vehicle parked in $bay. Collection complete.',
+    CrewTaskPhase.retrievalRespond || CrewTaskPhase.retrievalStart || CrewTaskPhase.retrievalMarkReady =>
+      'Retrieve from ${bay ?? 'the assigned bay'} and bring the vehicle to the Main Pickup Desk.',
+    CrewTaskPhase.readyForPickup => 'Verify the guest’s handover code at the Main Pickup Desk.',
+    CrewTaskPhase.completed => 'Vehicle returned to the guest. Handover complete.',
+    CrewTaskPhase.cancelled || CrewTaskPhase.unknown => null,
   };
 }

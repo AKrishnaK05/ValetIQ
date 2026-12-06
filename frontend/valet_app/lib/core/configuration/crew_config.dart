@@ -18,9 +18,6 @@ class CrewConfig {
     defaultValue: false,
   );
 
-  /// Restricts editable backend origin to debug builds or explicitly authorized builds.
-  static bool get allowCustomOriginOverride => kDebugMode || _allowOriginOverrideFlag;
-
   /// Enforces HTTPS in release builds unless custom origin override was explicitly authorized.
   static bool isPermittedBaseUrl(String rawUrl) {
     final uri = Uri.tryParse(rawUrl.trim());

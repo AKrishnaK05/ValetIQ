@@ -71,7 +71,11 @@ class _ValetIQAppState extends State<ValetIQApp> {
       return;
     }
 
-    _api.baseUrl = stored.baseUrl;
+    if (stored.baseUrl != _api.baseUrl) {
+      await _credentialStore.clear();
+      if (mounted) setState(() => _restoring = false);
+      return;
+    }
     _api.accessToken = stored.accessToken;
     _api.refreshToken = stored.refreshToken;
     _api.userId = stored.userId;

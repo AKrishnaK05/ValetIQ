@@ -204,7 +204,9 @@ async def list_facility_spaces(
     current_user: User = Depends(get_current_user),
     db: AsyncSession = Depends(get_db),
 ):
-    await facility_access(db, facility_id, current_user, manage=not available_only)
+    # Venue admins may inspect linked bay inventory. Mutations still require management access.
+    requires_management = not available_only and current_user.role != UserRole.BUSINESS_ADMIN
+    await facility_access(db, facility_id, current_user, manage=requires_management)
 
     stmt = select(ParkingSpace).where(
         ParkingSpace.facility_id == facility_id,
