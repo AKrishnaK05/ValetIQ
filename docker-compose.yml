@@ -240,7 +240,8 @@ services:
       context: .
       dockerfile: infrastructure/docker/airflow.Dockerfile
     profiles: [airflow, full]
-    command: standalone
+    # The Airflow home volume survives restarts, including Gunicorn's PID file.
+    command: ["bash", "-c", "rm -f -- /opt/airflow/airflow-webserver.pid && exec airflow standalone"]
     networks: [operational, ingress]
     environment:
       AIRFLOW__CORE__EXECUTOR: LocalExecutor
